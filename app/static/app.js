@@ -1,264 +1,241 @@
+import { createCreature } from "./creature.js";
+import { createPile } from "./pile.js";
+
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const css = getComputedStyle(document.documentElement);
-const INK = css.getPropertyValue("--ink").trim();
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// ---------- dot canvases ----------
+const INK = "#e6fff3";
+const FACES = [
+  "Alfa Slab One", "Pacifico", "Anton", "Abril Fatface", "Righteous", "Lobster",
+  "Limelight", "Chango", "Oleo Script", "Rye", "Shrikhand",
+];
 
-// Draws `values` (0 to 1, side x side) as dots and eases every dot to its new size.
-function dotCanvas(canvas, side, color, { idle = 0, inset = 0, staggered = false } = {}) {
-  const ctx = canvas.getContext("2d");
-  const now = new Float32Array(side * side);
-  let target = new Float32Array(side * side);
-  let running = false;
+const stage = $("stage");
+const front = stage.getContext("2d");
+const back = $("ground").getContext("2d");
+const creature = createCreature($("body"), calm);
 
-  function paint() {
-    const size = Math.round(canvas.clientWidth * Math.min(devicePixelRatio || 1, 2));
-    if (canvas.width !== size) canvas.width = canvas.height = size;
-    ctx.clearRect(0, 0, size, size);
-    const cell = (size * (1 - 2 * inset)) / side;
-    ctx.fillStyle = color;
-    for (let i = 0; i < now.length; i++) {
-      const row = Math.floor(i / side);
-      const shift = staggered ? (row % 2 ? 0.25 : -0.25) : 0;
-      const x = size * inset + ((i % side) + 0.5 + shift) * cell;
-      const y = size * inset + (row + 0.5) * cell;
-      const on = now[i] > 0.03;
-      const r = on ? Math.max(idle, Math.sqrt(now[i]) * 0.6) : idle;
-      if (!r) continue;
-      ctx.globalAlpha = on ? 1 : 0.4;
-      ctx.beginPath();
-      ctx.arc(x, y, r * cell, 0, 7);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+const small = () => innerWidth < 820;
+const all = Array.from({ length: 94 }, (_, i) => ({ character: String.fromCharCode(33 + i), face: FACES[i % FACES.length] }));
+// A phone has no room for all 94, so it gets letters and numbers. Drawing still covers the rest.
+const pile = createPile(small() ? all.filter(({ character }) => /[A-Z0-9a-h?&]/.test(character)) : all);
+
+// ---------- layout ----------
+
+let floor = 0;
+function resize() {
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  const [w, h] = [stage.clientWidth, stage.clientHeight];
+  for (const ctx of [front, back]) {
+    Object.assign(ctx.canvas, { width: Math.round(w * scale), height: Math.round(h * scale) });
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
   }
+  floor = h * (small() ? 0.79 : 0.8);
+  const size = small() ? Math.min(w * 0.98, h * 0.5) : Math.min(w * 0.52, h * 0.86);
+  creature.resize({ size, x: (small() ? w * 0.5 : w * 0.68) - size / 2, y: floor - size * 0.76 });
+  pile.resize(w, h);
+}
 
-  function step() {
-    let moving = false;
-    for (let i = 0; i < now.length; i++) {
-      const gap = target[i] - now[i];
-      if (Math.abs(gap) > 0.01) {
-        now[i] += gap * 0.35;
-        moving = true;
-      } else now[i] = target[i];
-    }
-    paint();
-    running = moving;
-    if (moving) requestAnimationFrame(step);
+// ---------- things in the air ----------
+
+let flyer = null; // what is on its way to the mouth
+let drops = []; // splashes of ink
+
+function splash(count, force) {
+  if (calm.matches) return;
+  const { x, y, size } = creature.box;
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    drops.push({
+      x: x + size * (0.5 + Math.cos(angle) * 0.24), y: y + size * (0.45 + Math.sin(angle) * 0.24),
+      vx: Math.cos(angle) * force * (0.5 + Math.random()), vy: Math.sin(angle) * force * (0.5 + Math.random()) - force * 0.6,
+      r: size * (0.008 + Math.random() * 0.018),
+    });
   }
-
-  function show(values) {
-    target = values;
-    if (calm.matches) {
-      now.set(values);
-      paint();
-    } else if (!running) {
-      running = true;
-      requestAnimationFrame(step);
-    }
-  }
-
-  new ResizeObserver(paint).observe(canvas);
-  return { show };
 }
 
-// ---------- drawing ----------
-
-const INK_SIZE = 280;
-const DISC_SIDE = 46;
-const disc = $("disc");
-const discDots = dotCanvas(disc, DISC_SIDE, "#fff", { idle: 0.09, staggered: true });
-const readDots = dotCanvas($("read"), 28, INK, { inset: 0.15 });
-
-const ink = Object.assign(document.createElement("canvas"), { width: INK_SIZE, height: INK_SIZE });
-const inkCtx = ink.getContext("2d");
-const small = Object.assign(document.createElement("canvas"), { width: DISC_SIDE, height: DISC_SIDE });
-const smallCtx = small.getContext("2d", { willReadFrequently: true });
-smallCtx.imageSmoothingQuality = "high";
-
-function wipeInk() {
-  inkCtx.fillStyle = "#fff";
-  inkCtx.fillRect(0, 0, INK_SIZE, INK_SIZE);
-  inkCtx.strokeStyle = inkCtx.fillStyle = "#000";
-  inkCtx.lineWidth = 21;
-  inkCtx.lineCap = inkCtx.lineJoin = "round";
-}
-
-function showDrawing(source = ink) {
-  smallCtx.drawImage(source, 0, 0, DISC_SIDE, DISC_SIDE);
-  const { data } = smallCtx.getImageData(0, 0, DISC_SIDE, DISC_SIDE);
-  discDots.show(Float32Array.from({ length: DISC_SIDE ** 2 }, (_, i) => 1 - data[i * 4] / 255));
-}
-
-// An uploaded photo is shown as the character the model found in it.
-function showModelInput(values) {
-  const tiny = Object.assign(document.createElement("canvas"), { width: 28, height: 28 });
-  const pixels = new ImageData(28, 28);
-  values.forEach((v, i) => pixels.data.set([255 - v, 255 - v, 255 - v, 255], i * 4));
-  tiny.getContext("2d").putImageData(pixels, 0, 0);
-  showDrawing(tiny);
-}
-
-let fresh = true; // the next stroke starts a new character
-let last = null;
-let timer = 0;
-
-function point(event) {
-  const box = disc.getBoundingClientRect();
-  return [((event.clientX - box.left) / box.width) * INK_SIZE, ((event.clientY - box.top) / box.height) * INK_SIZE];
-}
-
-function strokeTo(next) {
-  inkCtx.beginPath();
-  inkCtx.moveTo(...last);
-  inkCtx.lineTo(next[0] + 0.01, next[1]);
-  inkCtx.stroke();
-  last = next;
-}
-
-disc.addEventListener("pointerdown", (event) => {
-  if (event.button) return;
-  event.preventDefault();
-  try { disc.setPointerCapture(event.pointerId); } catch {}
-  clearTimeout(timer);
-  request?.abort();
-  if (fresh) wipeInk();
-  fresh = false;
-  last = point(event);
-  strokeTo(last);
-  showDrawing();
-});
-disc.addEventListener("pointermove", (event) => {
-  if (!last) return;
-  const events = event.getCoalescedEvents?.() ?? [];
-  (events.length ? events : [event]).forEach((e) => strokeTo(point(e)));
-  showDrawing();
-});
-for (const type of ["pointerup", "pointercancel"])
-  disc.addEventListener(type, () => {
-    if (!last) return;
-    last = null;
-    // Leave time to lift the pen between two strokes of one character
-    timer = setTimeout(readInk, 320);
+function fly(sprite, { x, y, width, height, angle = 0 }) {
+  if (calm.matches) return Promise.resolve();
+  return new Promise((done) => {
+    flyer?.done();
+    flyer = { sprite, x, y, width, height, angle: Math.atan2(Math.sin(angle), Math.cos(angle)), t: 0, time: 0.5, done };
   });
-
-const FACES = ["Arial", "Georgia", "'Courier New'", "Verdana", "'Times New Roman'"];
-let face = 0;
-
-function type(character) {
-  clearTimeout(timer);
-  wipeInk();
-  inkCtx.font = `bold 190px ${FACES[face++ % FACES.length]}, sans-serif`;
-  const m = inkCtx.measureText(character);
-  inkCtx.fillText(
-    character,
-    (INK_SIZE - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2,
-    (INK_SIZE + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
-  );
-  fresh = true;
-  showDrawing();
-  readInk();
 }
 
-function readInk() {
-  ink.toBlob((blob) => read(new File([blob], "drawing.png", { type: "image/png" }), false), "image/png");
-}
+// ---------- feeding ----------
 
-// ---------- asking the model ----------
-
+let turn = 0; // goes up with every meal, so an old answer never overwrites a new one
 let request = null;
+let restless = 0;
 
-async function read(file, isPhoto) {
+function reset() {
   request?.abort();
+  clearInterval(restless);
+  clearTimeout(restless);
+  creature.belly(null);
+  creature.chew(false);
+  creature.drop();
+  return ++turn;
+}
+
+// `picture` is a promise of the image file to read, `truth` is the character if we know it
+async function feed(picture, flight, truth) {
+  const mine = reset();
+  creature.open(1);
+  const answer = picture.then(ask).then((result) => ({ result }), (error) => ({ error }));
+  await flight();
+  if (mine !== turn) return;
+  creature.open(0);
+  creature.kick(-3.6, 0.9);
+  creature.chew(true);
+  say("Mmm.", "Chewing it down to 28 by 28 pixels.");
+  const swallowed = performance.now();
+  const { result, error } = await answer;
+  if (mine !== turn || error?.name === "AbortError") return;
+  if (error) {
+    creature.chew(false);
+    creature.kick(4, 1);
+    say("Yuck.", error instanceof TypeError ? "I can’t reach the model. Check your internet and feed me again." : error.message);
+    return;
+  }
+  creature.belly(result.model_input);
+  // Long enough to see what the model sees
+  await wait(calm.matches ? 0 : Math.max(750, 1250 - (performance.now() - swallowed)));
+  if (mine !== turn) return;
+  creature.chew(false);
+  creature.belly(null);
+  answerWith(result.top_predictions, truth);
+}
+
+async function ask(file) {
   const mine = (request = new AbortController());
-  const slow = setTimeout(() => mine === request && ($("detail").textContent = "Reading…"), 500);
-  $("problem").textContent = "";
-  try {
-    const body = new FormData();
-    body.append("file", file);
-    const response = await fetch("/predict", { method: "POST", body, signal: mine.signal });
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result) throw new Error(result?.detail || "The model could not read that image. Try another one.");
-    if (mine !== request || mine.signal.aborted) return;
-    if (isPhoto) showModelInput(result.model_input);
-    readDots.show(Float32Array.from(result.model_input, (v) => v / 255));
-    showField(result.probabilities);
-    showAnswer(result.top_predictions);
-  } catch (error) {
-    if (error.name === "AbortError") return;
-    rest();
-    $("problem").textContent = error instanceof TypeError ? "No connection to the model. Check your internet and try again." : error.message;
-  } finally {
-    clearTimeout(slow);
-  }
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch("/predict", { method: "POST", body, signal: mine.signal });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.detail || "I could not read that image. Try another one.");
+  return result;
 }
 
-const IDLE = { headline: $("headline").textContent, detail: $("detail").textContent.replace(/\s+/g, " ").trim() };
-const percent = (p) => (p < 0.01 ? "under 1%" : `${Math.floor(p * 100)}%`);
+const percent = (p) => (p < 0.01 ? "under 1%" : `${Math.min(99, Math.floor(p * 100))}%`);
 
-function headline(...parts) {
-  $("headline").replaceChildren(
-    ...parts.flatMap(([text, big]) => [Object.assign(document.createElement("span"), { textContent: text, className: big ? "big" : "" }), " "]),
-  );
-}
-
-function showAnswer(top) {
+function answerWith(top, truth) {
   const [first, second] = top;
-  if (second.confidence > 0.2) {
-    const letter = first.label.toLowerCase();
-    const reason =
-      letter !== second.label.toLowerCase()
-        ? "It can’t tell these two apart here."
-        : "cosuvwxz".includes(letter)
-          ? "Same shape in both cases, and the model never sees size."
-          : "Some fonts draw their small letters as capitals, so it learned both.";
-    headline([first.label, true], ["or"], [second.label, true]);
-    $("detail").textContent = reason;
+  const torn = second.confidence > 0.2;
+  creature.letter(first.label, torn ? second.label : undefined);
+  splash(16, 420);
+  if (torn) {
+    say(`${first.label} or ${second.label}?`, tornBetween(first.label, second.label), top);
+    // Spends as long in each shape as the model believes in it
+    if (!calm.matches) {
+      const share = first.confidence / (first.confidence + second.confidence);
+      let on = 0;
+      const next = () => {
+        on = 1 - on;
+        const guess = on ? second : first;
+        creature.letter(guess.label, on ? first.label : second.label);
+        restless = setTimeout(next, 2600 * (on ? 1 - share : share));
+      };
+      restless = setTimeout(next, 2600 * share);
+    }
   } else {
-    headline([first.confidence < 0.6 ? "Maybe" : "That’s"], [first.label, true]);
-    $("detail").textContent = `The model is ${percent(first.confidence)} sure.`;
+    const sure = `I’m ${percent(first.confidence)} sure.`;
+    const wrong = truth && truth !== first.label;
+    say(`${first.confidence < 0.6 ? "Maybe" : "That’s"} ${first.label}`, wrong ? `${sure} It was ${truth}, so I got that one wrong.` : sure, top);
   }
-  showGuesses(top);
+}
+
+function tornBetween(a, b) {
+  const letter = a.toLowerCase();
+  if (letter !== b.toLowerCase()) return "They taste the same to me here.";
+  return "cosuvwxz".includes(letter)
+    ? "Same shape in both sizes, and I never see how big it was."
+    : "Some fonts draw their small letters as capitals, so I learned both.";
 }
 
 const rows = [0, 1, 2].map(() => {
   const row = document.createElement("li");
-  row.innerHTML = '<b></b><span class="meter"><i></i></span><span class="value"></span>';
+  row.innerHTML = "<b></b><i></i><span></span>";
   $("guesses").append(row);
   return row;
 });
 
-function showGuesses(top) {
-  rows.forEach((row, i) => {
-    const guess = top[i];
-    row.querySelector("b").textContent = guess?.label ?? "";
-    row.querySelector("i").style.width = `${(guess?.confidence ?? 0) * 100}%`;
-    row.querySelector(".value").textContent = guess ? percent(guess.confidence) : "";
+function say(headline, detail, top) {
+  $("headline").textContent = headline;
+  $("detail").textContent = detail;
+  $("guesses").hidden = !top;
+  top?.forEach(({ label, confidence }, i) => {
+    rows[i].querySelector("b").textContent = label;
+    rows[i].querySelector("span").textContent = percent(confidence);
+    rows[i].style.setProperty("--p", confidence);
   });
 }
 
-function rest() {
-  $("headline").textContent = IDLE.headline;
-  $("detail").textContent = IDLE.detail;
-  readDots.show(new Float32Array(784));
-  showField(new Array(94).fill(0));
-  showGuesses([]);
+// ---------- food: a character from the heap ----------
+
+const plate = (width, height, draw) => {
+  const canvas = Object.assign(document.createElement("canvas"), { width, height });
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = ctx.strokeStyle = "#000";
+  draw(ctx);
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(new File([blob], "character.png", { type: "image/png" }))));
+};
+
+function eat(body) {
+  const { x, y, angle, r } = body;
+  Object.assign(body, { away: true, held: false });
+  pile.wake();
+  const picture = plate(400, 400, (ctx) => {
+    ctx.font = `220px "${body.face}", serif`;
+    const m = ctx.measureText(body.character);
+    ctx.fillText(
+      body.character,
+      (400 - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2,
+      (400 + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
+    );
+  });
+  feed(picture, () => fly(body.sprite, { x, y, width: r * 3.4, height: r * 3.4, angle }), body.character);
+  if (pile.bodies.includes(body)) setTimeout(() => pile.rain(body), 2600);
 }
 
-function clear() {
-  clearTimeout(timer);
-  request?.abort();
-  wipeInk();
-  fresh = true;
-  showDrawing();
-  $("problem").textContent = "";
-  $("file").value = "";
-  rest();
-}
-$("clear").addEventListener("click", clear);
+// ---------- food: a drawing ----------
 
-// ---------- photos ----------
+let strokes = [];
+let pen = null;
+let lifted = 0;
+const penWidth = () => (small() ? 21 : 27);
+
+function trace(ctx, width, dx = 0, dy = 0) {
+  ctx.lineWidth = width;
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const stroke of strokes) {
+    ctx.beginPath();
+    ctx.moveTo(stroke[0][0] - dx, stroke[0][1] - dy);
+    for (const [x, y] of stroke) ctx.lineTo(x - dx + 0.01, y - dy);
+    ctx.stroke();
+  }
+}
+
+function eatDrawing() {
+  const xs = strokes.flat().map(([x]) => x), ys = strokes.flat().map(([, y]) => y);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  const [w, h] = [Math.max(...xs) - left, Math.max(...ys) - top];
+  // Printed characters have strokes about a tenth of their height
+  const width = Math.max(penWidth(), Math.max(w, h) * 0.1);
+  const picture = plate(Math.ceil(w + width * 3), Math.ceil(h + width * 3), (ctx) => trace(ctx, width, left - width * 1.5, top - width * 1.5));
+  const edge = penWidth();
+  const sprite = Object.assign(document.createElement("canvas"), { width: Math.ceil(w + edge * 2), height: Math.ceil(h + edge * 2) });
+  const ctx = sprite.getContext("2d");
+  ctx.strokeStyle = INK;
+  trace(ctx, edge, left - edge, top - edge);
+  strokes = [];
+  feed(picture, () => fly(sprite, { x: left + w / 2, y: top + h / 2, width: sprite.width, height: sprite.height }));
+}
+
+// ---------- food: a photo ----------
 
 // Hosts such as Vercel reject request bodies over 4.5 MB, and phone photos are often larger
 async function shrinkLargeFile(file) {
@@ -277,76 +254,205 @@ async function shrinkLargeFile(file) {
   return new File([blob], "photo.jpg", { type: "image/jpeg" });
 }
 
-async function openPhoto(file) {
+async function eatPhoto(file, x = innerWidth * 0.25, y = innerHeight * 0.6) {
   if (!file) return;
-  clear();
   if (!file.type.startsWith("image/")) {
-    $("problem").textContent = "That file is not an image. Choose a PNG or JPG.";
+    reset();
+    say("Not food.", "That file is not an image. Give me a PNG or JPG.");
     return;
   }
-  read(await shrinkLargeFile(file), true);
+  const picture = await createImageBitmap(file).catch(() => null);
+  const fit = picture ? Math.min(260 / picture.width, 260 / picture.height) : 1;
+  feed(shrinkLargeFile(file), () => (picture ? fly(picture, { x, y, width: picture.width * fit, height: picture.height * fit }) : Promise.resolve()));
 }
-$("file").addEventListener("change", (event) => openPhoto(event.target.files[0]));
-
-const stage = document.querySelector(".stage");
+$("file").addEventListener("change", (event) => {
+  eatPhoto(event.target.files[0]);
+  event.target.value = "";
+});
 addEventListener("dragover", (event) => {
   event.preventDefault();
-  stage.classList.add("over");
+  creature.open(1);
+  creature.look([event.clientX, event.clientY]);
 });
-addEventListener("dragleave", (event) => event.relatedTarget || stage.classList.remove("over"));
+addEventListener("dragleave", (event) => event.relatedTarget || creature.open(0));
 addEventListener("drop", (event) => {
   event.preventDefault();
-  stage.classList.remove("over");
-  openPhoto(event.dataTransfer.files[0]);
+  creature.open(0);
+  eatPhoto(event.dataTransfer.files[0], event.clientX, event.clientY);
 });
 
-// ---------- the 94 characters ----------
+// ---------- hands ----------
 
-const codes = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String.fromCharCode(from + i));
-const SYMBOLS = [...codes(33, 47), ...codes(58, 64), ...codes(91, 96), ...codes(123, 126)];
-// Capitals sit right above their small letters, so a confused pair shows up as two dots in one column
-const cells = [...codes(65, 90), ...codes(97, 122), ...codes(48, 57), ...SYMBOLS].map((character, i) => {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.tabIndex = i ? -1 : 0;
-  button.setAttribute("aria-label", `Try ${character}`);
-  button.append(Object.assign(document.createElement("span"), { textContent: character }));
-  button.addEventListener("click", () => type(character));
-  $("chars").append(button);
-  return { button, index: character.charCodeAt(0) - 33 };
-});
+let touched = false;
+let held = null;
+let look = null;
 
-function showField(probabilities) {
-  for (const { button, index } of cells) {
-    const p = probabilities[index];
-    button.style.setProperty("--p", p < 0.001 ? 0 : Math.sqrt(p).toFixed(3)); // dot area follows probability
-    button.classList.toggle("sure", p > 0.15);
-  }
-}
+const nearMouth = ([x, y]) => {
+  const [mx, my] = creature.mouthAt;
+  return Math.hypot(x - mx, y - my) < creature.box.size * 0.25;
+};
 
-$("chars").addEventListener("keydown", (event) => {
-  const at = cells.findIndex((c) => c.button === document.activeElement);
-  const columns = getComputedStyle($("chars")).gridTemplateColumns.split(" ").length;
-  const move = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
-  const next = move && cells[at + move];
-  if (!next) return;
+stage.addEventListener("pointerdown", (event) => {
+  if (event.button) return;
   event.preventDefault();
-  cells[at].button.tabIndex = -1;
-  next.button.tabIndex = 0;
-  next.button.focus();
+  touched = true;
+  try { stage.setPointerCapture(event.pointerId); } catch {}
+  const at = [event.clientX, event.clientY];
+  const body = strokes.length ? null : pile.at(...at);
+  if (body) {
+    held = { body, from: at, moved: false };
+    Object.assign(body, { held: true, toX: at[0], toY: at[1] });
+    pile.wake();
+    return;
+  }
+  clearTimeout(lifted);
+  if (!strokes.length) {
+    flyer = null;
+    reset();
+    say("Go on.", "I’ll eat it when you lift your pen.");
+  }
+  pen = [at];
+  strokes.push(pen);
+  creature.open(0.35);
 });
+
+stage.addEventListener("pointermove", (event) => {
+  look = [event.clientX, event.clientY];
+  if (held) {
+    [held.body.toX, held.body.toY] = look;
+    held.moved ||= Math.hypot(look[0] - held.from[0], look[1] - held.from[1]) > 8;
+    creature.open(held.moved ? 0.8 : 0);
+    pile.wake();
+  } else if (pen) {
+    const events = event.getCoalescedEvents?.() ?? [];
+    for (const e of events.length ? events : [event]) pen.push([e.clientX, e.clientY]);
+  }
+});
+
+for (const type of ["pointerup", "pointercancel"])
+  stage.addEventListener(type, () => {
+    if (held) {
+      const { body, moved } = held;
+      held = null;
+      body.held = false;
+      creature.open(0);
+      if (!moved) eat(body);
+      else body.thrown = performance.now();
+    } else if (pen) {
+      const dab = strokes.length === 1 && pen.every(([x, y]) => Math.hypot(x - pen[0][0], y - pen[0][1]) < 5);
+      const { x, y, size } = creature.box;
+      pen = null;
+      if (dab && Math.hypot(strokes[0][0][0] - x - size / 2, strokes[0][0][1] - y - size * 0.5) < size * 0.32) {
+        // A tap on the drop is a poke, not a full stop
+        strokes = [];
+        creature.open(0);
+        creature.kick(-3.2, 1);
+        say("Hey.", "That tickles. Feed me a letter instead.");
+        return;
+      }
+      // Leave time to lift the pen between two strokes of one character
+      lifted = setTimeout(eatDrawing, 520);
+    }
+  });
 
 addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-  if (event.key === "Escape") clear();
-  else if (/^[!-~]$/.test(event.key)) {
-    event.preventDefault();
-    type(event.key);
-  }
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || !/^[!-~]$/.test(event.key)) return;
+  event.preventDefault();
+  touched = true;
+  const known = pile.bodies.find((body) => body.character === event.key);
+  if (known && !known.away) return eat(known);
+  if (known) return; // still being digested
+  eat(pile.order(event.key, FACES[event.key.charCodeAt(0) % FACES.length]));
 });
 
-// ---------- start ----------
+// ---------- every frame ----------
 
-wipeInk();
-showDrawing();
-rest();
+let before = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(1 / 30, (now - before) / 1000 || 0.016);
+  before = now;
+  const [w, h] = [stage.clientWidth, stage.clientHeight];
+
+  pile.update(dt);
+  for (const body of pile.bodies) {
+    if (body.away) continue;
+    const thrown = body.thrown && now - body.thrown < 2500;
+    if (thrown) {
+      // A throw in the right direction counts: the last stretch is pulled in
+      const [mx, my] = creature.mouthAt, dx = mx - body.x, dy = my - body.y, far = Math.hypot(dx, dy);
+      const aim = (body.vx * dx + body.vy * dy) / far;
+      if (aim > 250 && far < creature.box.size) {
+        const speed = Math.max(900, Math.hypot(body.vx, body.vy));
+        body.vx += ((dx / far) * speed - body.vx) * Math.min(1, dt * 12);
+        body.vy += ((dy / far) * speed - body.vy) * Math.min(1, dt * 12);
+        creature.open(1);
+      }
+    }
+    if ((thrown || (held?.body === body && held.moved)) && nearMouth([body.x, body.y])) {
+      if (held?.body === body) held = null;
+      body.thrown = 0;
+      eat(body);
+    }
+  }
+
+  if (pen) creature.look(pen[pen.length - 1]);
+  else if (flyer) creature.look([flyer.nowX ?? flyer.x, flyer.nowY ?? flyer.y]);
+  else if (look) creature.look(look);
+  creature.update(dt);
+
+  back.clearRect(0, 0, w, h);
+  creature.shadow(back);
+  pile.draw(back, false);
+
+  front.clearRect(0, 0, w, h);
+  creature.face(front);
+  front.fillStyle = "#ff6b1a";
+  drops = drops.filter((drop) => drop.y < h + 40);
+  for (const drop of drops) {
+    drop.vy += 1500 * dt;
+    drop.x += drop.vx * dt;
+    drop.y += drop.vy * dt;
+    front.beginPath();
+    front.arc(drop.x, drop.y, drop.r, 0, 7);
+    front.fill();
+  }
+  if (strokes.length) {
+    front.strokeStyle = INK;
+    trace(front, penWidth());
+  }
+  if (flyer) {
+    // An arc towards the mouth that shrinks at the end, the way things disappear into one
+    flyer.t = Math.min(1, flyer.t + dt / flyer.time);
+    const t = flyer.t, go = t * t * (3 - 2 * t), [mx, my] = creature.mouthAt;
+    const shrink = 1 - 0.88 * Math.max(0, (t - 0.35) / 0.65) ** 1.6;
+    const fit = Math.min(1, (creature.box.size * 0.55) / Math.max(flyer.width, flyer.height)) * go + (1 - go);
+    flyer.nowX = flyer.x + (mx - flyer.x) * go;
+    flyer.nowY = flyer.y + (my - flyer.y) * go - Math.sin(Math.PI * t) * h * 0.13;
+    front.save();
+    front.translate(flyer.nowX, flyer.nowY);
+    front.rotate(flyer.angle * (1 - go));
+    front.scale(shrink * fit, shrink * fit);
+    front.drawImage(flyer.sprite, -flyer.width / 2, -flyer.height / 2, flyer.width, flyer.height);
+    front.restore();
+    if (t === 1) {
+      const { done } = flyer;
+      flyer = null;
+      done();
+    }
+  }
+  pile.draw(front, true);
+}
+
+await Promise.all(FACES.map((face) => document.fonts.load(`40px "${face}"`, "Aa").catch(() => {})));
+resize();
+new ResizeObserver(resize).observe(stage);
+pile.pour(calm.matches);
+requestAnimationFrame(frame);
+
+// If nobody touches anything, it helps itself once, which shows what to do
+if (!calm.matches) {
+  await wait(3800);
+  const snack = pile.bodies.find((body) => body.character === "R");
+  if (!touched && !document.hidden && snack && !snack.away) eat(snack);
+}

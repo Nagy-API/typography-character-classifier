@@ -4,6 +4,7 @@ import importlib.util
 import io
 import subprocess
 import sys
+import re
 import unittest
 from pathlib import Path
 
@@ -100,6 +101,19 @@ class PageData(unittest.TestCase):
         # The page relies on class i being the character with code 33 + i
         self.assertEqual("".join(main.classes), "".join(map(chr, range(33, 127))))
         self.assertEqual(int(np.argmax(result["probabilities"])), ord("A") - 33)
+
+
+class PageFiles(unittest.TestCase):
+    def test_every_file_the_page_asks_for_exists(self):
+        app_dir = Path(main.__file__).parent
+        page = (app_dir / "index.html").read_text(encoding="utf-8")
+        styles = (app_dir / "static" / "style.css").read_text(encoding="utf-8")
+        wanted = [app_dir / path for path in re.findall(r'(?:href|src)="/(static/[^"]+)"', page)]
+        wanted += [app_dir / "static" / path for path in re.findall(r'url\("(fonts/[^"]+)"\)', styles)]
+        script = (app_dir / "static" / "app.js").read_text(encoding="utf-8")
+        wanted += [app_dir / "static" / path for path in re.findall(r'from "\./([^"]+)"', script)]
+        self.assertGreater(len(wanted), 3)
+        self.assertEqual([str(path) for path in wanted if not path.is_file()], [])
 
 
 class ImageFormats(unittest.TestCase):

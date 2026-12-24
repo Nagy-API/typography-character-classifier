@@ -1,8 +1,21 @@
-Copyright 2018 The Handjet Project Authors (https://github.com/rosettatype/Handjet/)
+Fonts in this folder and their copyright notices:
+
+Abril Fatface: Copyright (c) 2011, TypeTogether (www.type-together.com), 
+Alfa Slab One: Copyright 2016 The Alfa Slab One Project Authors (http://www.jmsole.cl | info@jmsole.cl), with Reserved Font Name "Alfa Slab".
+Lobster: Copyright 2010 The Lobster Project Authors (https://github.com/impallari/The-Lobster-Font), with Reserved Font Name "Lobster".
+Anton: Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+Righteous: Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI)
+Chango: Copyright (c) 2011 Fontstage (info@fontstage.com), with Reserved Font Names, 'Chango'
+Shrikhand: Copyright (c) 2015 Jonny Pinhorn (jonpinhorn.typedesign@gmail.com)
+Pacifico: Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+Limelight: Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com),
+Rye: Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com),
+Oleo Script: Copyright (c) 2012, Soytutype (contact@soytutype.com.ar|soytutype@gmail.com), with Reserved Font Name "Oleo Script"
+Familjen Grotesk: Copyright 2021 The Familjen Grotesk Project Authors (https://github.com/Familjen-Sthlm/Familjen-Grotesk)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-https://scripts.sil.org/OFL
+http://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
