@@ -1,8 +1,20 @@
 # Typography Character Classifier using ANN + FastAPI
 
-A complete machine learning project for classifying typographic characters from grayscale images.
+**Live app: [typography-character-classifier.vercel.app](https://typography-character-classifier.vercel.app)**
 
-The model is trained on the TMNIST Alphabet dataset and deployed using FastAPI. The app supports both image upload and drawing a character directly in the browser.
+Draw a letter, number or symbol, and a small neural network reads it as 784 dots and picks one of 94 characters. Trained on the TMNIST Alphabet dataset with Keras, served by FastAPI.
+
+![The app reading a drawn g](screenshots/01_reads_a_character.jpg)
+
+## The Bug Worth Reading About
+
+The network scored 90% on its test set. On a sample of 2,091 dataset images, it read 91% correctly when fed the pixels directly, but only **73%** when the same images went through the app.
+
+The training images are centered by their center of mass, like MNIST. The app centered the bounding box instead, so lopsided characters arrived a few pixels off: an Arial `F` was read as `E` with 88% confidence, and an `L` as `U` with 91%.
+
+Centering the same way as the training data brought the app to **88%** without retraining. The page has an interactive version of this.
+
+![The centering fix](screenshots/03_centering_fix.jpg)
 
 ---
 
@@ -17,19 +29,15 @@ The goal of this project is to build, train, evaluate, and deploy an Artificial 
 
 ---
 
-## Demo
+## More Screens
 
-### Home Page
-![Home Page](screenshots/01_home_page.png)
+When two characters are close, the app says so instead of picking one:
 
-### Upload Prediction
-![Upload Prediction](screenshots/02_upload_prediction.png)
+![The app unsure between w and W](screenshots/02_unsure.jpg)
 
-### Draw Prediction
-![Draw Prediction](screenshots/03_draw_prediction.png)
+The pairs it confuses most on the test set:
 
-### Top 3 Predictions
-![Top 3 Predictions](screenshots/04_top3_predictions.png)
+![Confused pairs](screenshots/04_confused_pairs.jpg)
 
 ---
 
@@ -206,7 +214,7 @@ The API contains:
 
 Uploads are limited to 10 MB and 50 megapixels. Larger images return `413`, and invalid or damaged images return `400`.
 
-The `/predict` endpoint returns JSON:
+The `/predict` endpoint returns JSON. `model_input` holds the 784 pixels the model read and `probabilities` holds all 94 characters in ASCII order (both shortened here):
 
 ```json
 {
@@ -217,7 +225,9 @@ The `/predict` endpoint returns JSON:
       "label": "A",
       "confidence": 0.92
     }
-  ]
+  ],
+  "model_input": [0, 0, 12],
+  "probabilities": [0.0, 0.00001]
 }
 ```
 
@@ -225,19 +235,15 @@ The `/predict` endpoint returns JSON:
 
 ## Frontend Features
 
-The project includes a single-page frontend built with HTML, CSS, and JavaScript.
+A single page in plain HTML, CSS and JavaScript, with no build step.
 
-Features:
+- Draw with a mouse or finger, upload or drop a photo, or press any character key
+- The answer is the headline, and it names both characters when the model is unsure
+- The exact 28 × 28 input the model received, drawn as dots
+- All 94 characters, each with a dot sized by its probability
+- Works with a keyboard and respects reduced motion
 
-- Upload an image
-- Draw a character using canvas
-- Preview the input
-- Show predicted label
-- Show confidence score
-- Show top 3 predictions
-- Show low-confidence warning
-
-The drawing feature is added as a bonus. The model was trained on typographic font-based characters, so uploaded printed characters usually perform better than hand-drawn input.
+The model learned printed type, so neat drawings work better than handwriting.
 
 ---
 
@@ -248,7 +254,8 @@ typography-character-classifier/
 │
 ├── app/
 │   ├── main.py
-│   └── index.html
+│   ├── index.html
+│   └── static/          # styles, script, fonts
 │
 ├── models/
 │   ├── tmnist_ann_model.keras
@@ -264,10 +271,10 @@ typography-character-classifier/
 │   └── sample_question_mark.png
 │
 ├── screenshots/
-│   ├── 01_home_page.png
-│   ├── 02_upload_prediction.png
-│   ├── 03_draw_prediction.png
-│   └── 04_top3_predictions.png
+│   ├── 01_reads_a_character.jpg
+│   ├── 02_unsure.jpg
+│   ├── 03_centering_fix.jpg
+│   └── 04_confused_pairs.jpg
 │
 ├── tests/
 │   └── test_app.py
@@ -414,4 +421,6 @@ Possible improvements:
 
 ## Author
 
-**Nagy**
+**Youssef Nagy**: [youssefnagy.cc](https://youssefnagy.cc/)
+
+The page uses the Handjet and Alexandria fonts, both under the SIL Open Font License.

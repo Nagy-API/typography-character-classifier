@@ -1,5 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 import h5py
 import numpy as np
@@ -20,6 +21,9 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(BASE_DIR, "models", "tmnist_ann_model.keras")
 CLASSES_PATH = os.path.join(BASE_DIR, "models", "label_classes.npy")
 INDEX_PATH = os.path.join(BASE_DIR, "app", "index.html")
+STATIC_PATH = os.path.join(BASE_DIR, "app", "static")
+
+app.mount("/static", StaticFiles(directory=STATIC_PATH), name="static")
 
 
 # =========================
@@ -250,5 +254,8 @@ async def predict(file: UploadFile = File(...)):
     return {
         "predicted_label": predicted_label,
         "confidence": confidence,
-        "top_predictions": top_predictions
+        "top_predictions": top_predictions,
+        # Used by the page to draw what the model read and how sure it is of every character
+        "model_input": np.rint(processed_image[0] * 255).astype(int).tolist(),
+        "probabilities": [round(float(p), 5) for p in prediction_probs]
     }

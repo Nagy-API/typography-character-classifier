@@ -87,6 +87,21 @@ class ModelRunsWithoutTensorFlow(unittest.TestCase):
         np.testing.assert_allclose(main.predict_probabilities(batch), expected, atol=1e-5)
 
 
+class PageData(unittest.TestCase):
+    def test_response_carries_what_the_model_read(self):
+        data = (SAMPLES / "sample_A.png").read_bytes()
+        expected = np.rint(preprocess_image(data)[0] * 255).astype(int).tolist()
+        self.assertEqual(upload(data)["model_input"], expected)
+
+    def test_response_carries_every_probability_in_character_order(self):
+        result = upload((SAMPLES / "sample_A.png").read_bytes())
+        self.assertEqual(len(result["probabilities"]), 94)
+        self.assertAlmostEqual(sum(result["probabilities"]), 1, places=3)
+        # The page relies on class i being the character with code 33 + i
+        self.assertEqual("".join(main.classes), "".join(map(chr, range(33, 127))))
+        self.assertEqual(int(np.argmax(result["probabilities"])), ord("A") - 33)
+
+
 class ImageFormats(unittest.TestCase):
     def setUp(self):
         self.letter_a = Image.open(SAMPLES / "sample_A.png").convert("L")
