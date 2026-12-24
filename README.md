@@ -127,6 +127,7 @@ Validation data was used during training to monitor model performance and detect
 The model was evaluated using:
 
 - Test accuracy
+- Accuracy on unseen fonts
 - Classification report
 - Confusion matrix
 - Top confusion pairs
@@ -138,6 +139,8 @@ Validation Accuracy: ~89.99%
 Test Accuracy: ~90.01%
 Test Loss: ~0.3065
 ```
+
+The test split is random, so the same font can appear in both training and testing. To check that this does not inflate the score, the same network was trained again with whole font families kept out of training. It reached **~89.6%** on 378 font families it had never seen.
 
 Most common mistakes were between visually similar characters, such as:
 
@@ -170,10 +173,10 @@ These plots help check whether the model is improving normally, overfitting, or 
 
 The prediction system:
 
-1. Takes an image
+1. Takes an image and applies the phone camera rotation if there is one
 2. Converts it to grayscale
-3. Crops and centers the character
-4. Resizes it to `28 × 28`
+3. Crops the character and resizes its longest side to `20` pixels
+4. Places it on a `28 × 28` canvas, centered by its center of mass like the training images
 5. Normalizes pixel values
 6. Flattens it to `784` values
 7. Predicts the class
@@ -198,6 +201,8 @@ The API contains:
 | `/` | GET | Opens the frontend |
 | `/predict` | POST | Receives an image and returns prediction |
 | `/health` | GET | Simple health check |
+
+Uploads are limited to 10 MB and 50 megapixels. Larger images return `413`, and invalid or damaged images return `400`.
 
 The `/predict` endpoint returns JSON:
 
@@ -262,7 +267,11 @@ typography-character-classifier/
 │   ├── 03_draw_prediction.png
 │   └── 04_top3_predictions.png
 │
+├── tests/
+│   └── test_app.py
+│
 ├── requirements.txt
+├── requirements-notebook.txt
 ├── .gitignore
 ├── LICENSE
 └── README.md
@@ -306,6 +315,12 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+To work on the training notebook, install its extra libraries too:
+
+```bash
+pip install -r requirements-notebook.txt
+```
+
 ### 5. Start the FastAPI server
 
 ```bash
@@ -318,6 +333,14 @@ Open this URL in your browser:
 
 ```text
 http://127.0.0.1:8000
+```
+
+---
+
+## Run the Tests
+
+```bash
+python -m unittest discover tests
 ```
 
 ---

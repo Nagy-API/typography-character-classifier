@@ -1,0 +1,116 @@
+"""Run from the project root with: python -m unittest discover tests"""
+import asyncio
+import io
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+from fastapi import HTTPException, UploadFile
+from PIL import Image, ImageDraw
+from starlette.datastructures import Headers
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app.main import predict, preprocess_image  # noqa: E402
+
+SAMPLES = ROOT / "sample_inputs"
+
+
+def encode(image, fmt="PNG", **options):
+    buffer = io.BytesIO()
+    image.save(buffer, fmt, **options)
+    return buffer.getvalue()
+
+
+def upload(data, content_type="image/png"):
+    file = UploadFile(io.BytesIO(data), filename="x", headers=Headers({"content-type": content_type}))
+    return asyncio.run(predict(file))
+
+
+def letter_l(size):
+    """An L shape: its centre of mass is far from the centre of its bounding box."""
+    image = Image.new("L", (size, size), 255)
+    draw = ImageDraw.Draw(image)
+    unit = size / 28
+    draw.rectangle((9 * unit, 4 * unit, 12 * unit - 1, 24 * unit - 1), fill=0)
+    draw.rectangle((9 * unit, 21 * unit, 20 * unit - 1, 24 * unit - 1), fill=0)
+    return encode(image)
+
+
+def longest_side(processed):
+    rows, cols = np.where(processed.reshape(28, 28) > 0.3)
+    return max(np.ptp(rows), np.ptp(cols)) + 1
+
+
+class PreprocessingMatchesTrainingData(unittest.TestCase):
+    def test_glyph_is_centred_by_its_mass(self):
+        pixels = preprocess_image(letter_l(280)).reshape(28, 28)
+        grid = np.arange(28)
+        centre_x = (pixels.sum(axis=0) * grid).sum() / pixels.sum()
+        centre_y = (pixels.sum(axis=1) * grid).sum() / pixels.sum()
+        self.assertAlmostEqual(centre_x, 14, delta=0.6)
+        self.assertAlmostEqual(centre_y, 14, delta=0.6)
+
+    def test_small_upload_is_scaled_like_a_large_one(self):
+        self.assertEqual(longest_side(preprocess_image(letter_l(28))), 20)
+        self.assertEqual(longest_side(preprocess_image(letter_l(280))), 20)
+
+    def test_question_mark_sample_is_recognised(self):
+        result = upload((SAMPLES / "sample_question_mark.png").read_bytes())
+        self.assertEqual(result["predicted_label"], "?")
+
+    def test_other_samples_stay_recognised(self):
+        for name in ("5", "A"):
+            result = upload((SAMPLES / f"sample_{name}.png").read_bytes())
+            self.assertEqual(result["predicted_label"], name)
+
+
+class ImageFormats(unittest.TestCase):
+    def setUp(self):
+        self.letter_a = Image.open(SAMPLES / "sample_A.png").convert("L")
+
+    def test_exif_rotation_from_phone_cameras_is_applied(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6  # stored sideways, viewers turn it 90 degrees clockwise
+        sideways = self.letter_a.convert("RGB").rotate(90, expand=True)
+        result = upload(encode(sideways, "JPEG", exif=exif), "image/jpeg")
+        self.assertEqual(result["predicted_label"], "A")
+
+    def test_transparent_palette_png_is_read(self):
+        image = Image.new("P", self.letter_a.size, 0)
+        image.putpalette([0, 0, 0] * 256)  # every colour is black, index 0 is transparent
+        image.paste(1, mask=self.letter_a.point(lambda p: 255 if p < 128 else 0))
+        result = upload(encode(image, transparency=0))
+        self.assertEqual(result["predicted_label"], "A")
+
+
+class RejectedUploads(unittest.TestCase):
+    def assertRejected(self, status, data):
+        with self.assertRaises(HTTPException) as caught:
+            upload(data)
+        self.assertEqual(caught.exception.status_code, status)
+
+    def test_truncated_image_is_a_client_error(self):
+        data = (SAMPLES / "sample_A.png").read_bytes()
+        self.assertRejected(400, data[: len(data) // 2])
+
+    def test_specks_that_vanish_when_resized_are_not_a_character(self):
+        image = Image.new("L", (4000, 4000), 255)
+        image.putpixel((10, 10), 0)
+        image.putpixel((3990, 3990), 0)
+        self.assertRejected(400, encode(image))
+
+    def test_file_over_10_mb_is_too_large(self):
+        data = (SAMPLES / "sample_A.png").read_bytes()
+        self.assertRejected(413, data + bytes(10 * 1024 * 1024))
+
+    def test_small_file_with_huge_dimensions_is_too_large(self):
+        image = Image.new("1", (8000, 8000), 1)
+        image.paste(0, (3000, 3000, 5000, 5000))
+        self.assertRejected(413, encode(image))
+
+
+if __name__ == "__main__":
+    unittest.main()
