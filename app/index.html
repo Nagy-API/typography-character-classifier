@@ -19,33 +19,19 @@
   </head>
 
   <body>
-    <header class="nav">
-      <a class="brand" href="https://youssefnagy.cc/"><i></i>Nagy</a>
-      <nav>
-        <a href="https://github.com/Nagy-API/typography-character-classifier">Code</a>
-        <a href="https://www.kaggle.com/code/mlnagy/tmnist-ann-character-classifier">Notebook</a>
-        <a class="nav-main" href="https://youssefnagy.cc/">See my work</a>
-      </nav>
+    <header class="bar">
+      <p class="brand"><i></i>Character classifier</p>
+      <a href="https://github.com/Nagy-API/typography-character-classifier">GitHub</a>
     </header>
 
-    <main>
-      <section class="hero">
-        <div class="say">
-          <h1 id="headline" aria-live="polite">Draw a character.</h1>
-          <p id="detail">
-            Use the blue circle. A small neural network reads your drawing as 784 dots
-            and picks one of 94 characters.
-          </p>
-          <div class="actions">
-            <label class="button">
-              <input id="file" type="file" accept="image/*" />
-              Upload a photo
-            </label>
-            <button class="button quiet" id="clear" type="button">Clear</button>
-          </div>
-          <p class="problem" id="problem" role="alert"></p>
-        </div>
+    <main class="tool">
+      <div class="say">
+        <h1 id="headline" aria-live="polite">Draw a character.</h1>
+        <p id="detail">Draw in the circle, upload a photo, or press any character below.</p>
+        <p class="problem" id="problem" role="alert"></p>
+      </div>
 
+      <div class="draw">
         <div class="stage">
           <canvas id="disc" role="img" aria-label="Drawing area. You can also press a character key or pick a character from the list below."></canvas>
           <figure class="read">
@@ -53,71 +39,28 @@
             <figcaption>What the model reads</figcaption>
           </figure>
         </div>
+        <div class="actions">
+          <label class="button">
+            <input id="file" type="file" accept="image/*" />
+            Upload a photo
+          </label>
+          <button class="button quiet" id="clear" type="button">Clear</button>
+        </div>
+      </div>
+
+      <section class="guess" aria-labelledby="guess-title">
+        <h2 id="guess-title">Top 3 guesses</h2>
+        <ol id="guesses"></ol>
       </section>
 
       <section class="field" aria-labelledby="field-title">
-        <h2 id="field-title">The bigger the dot, the surer it is. Press any character to try it.</h2>
+        <h2 id="field-title">All 94 characters. A bigger dot means a surer guess. Press one to try it.</h2>
         <div id="chars" role="group" aria-labelledby="field-title"></div>
-      </section>
-
-      <section class="story" id="story">
-        <div class="story-text">
-          <h2>Same model.<br />Wrong spot.</h2>
-          <p>
-            Fed the dataset directly, the network got 91% right. Through this app, the
-            same images got 73%. The training images sit on their centre of weight. The
-            app was centring the outline, so lopsided characters arrived a few dots off.
-          </p>
-          <p>Moving them back fixed most of it, with no retraining.</p>
-          <div class="switch" role="group" aria-label="Centring method">
-            <button type="button" data-side="before" aria-pressed="true">Before the fix</button>
-            <button type="button" data-side="after" aria-pressed="false">After</button>
-          </div>
-        </div>
-
-        <figure class="shift">
-          <canvas id="shift" role="img" aria-label="A character on the 28 by 28 grid, before and after centring"></canvas>
-          <figcaption>
-            The black dot is the character’s centre of weight. The ring is where training put it.
-          </figcaption>
-        </figure>
-
-        <div class="story-result" aria-live="polite">
-          <div class="letters" role="group" aria-label="Example character" id="letters"></div>
-          <p class="reads" id="reads"></p>
-          <p class="score"><b id="score">73%</b> of 2,091 dataset images read correctly through the app</p>
-        </div>
-      </section>
-
-      <section class="limits">
-        <div class="limits-text">
-          <h2>Where it still hesitates.</h2>
-          <p>
-            Every training image was scaled to the same size, so a small w and a capital W
-            arrive as almost the same dots. These are the pairs it swapped most often in
-            41,114 test images.
-          </p>
-        </div>
-        <ol class="pairs" id="pairs"></ol>
-        <dl class="facts">
-          <div><dt>Test images read correctly</dt><dd>90.0%</dd></div>
-          <div><dt>If upper and lower case count as the same</dt><dd>94.5%</dd></div>
-          <div><dt>Retrained and tested on fonts it had never seen</dt><dd>89.6%</dd></div>
-        </dl>
       </section>
     </main>
 
     <footer>
-      <p>
-        Three dense layers, trained in Keras on 191,865 characters from
-        <a href="https://www.kaggle.com/datasets/nikbearbrown/tmnist-alphabet-94-characters">TMNIST Alphabet</a>,
-        a set of 2,990 fonts. Served by FastAPI. It learned printed type, so neat drawings work best.
-      </p>
-      <p>
-        Built by <a href="https://youssefnagy.cc/">Youssef Nagy</a><br />
-        <a href="https://github.com/Nagy-API/typography-character-classifier">Code</a> and
-        <a href="https://www.kaggle.com/code/mlnagy/tmnist-ann-character-classifier">training notebook</a>
-      </p>
+      Built by <a href="https://youssefnagy.cc/">Youssef Nagy</a>. It learned printed fonts, so neat drawings work best.
     </footer>
   </body>
 </html>

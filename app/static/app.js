@@ -1,5 +1,3 @@
-import { CENTERING } from "./centering.js";
-
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const css = getComputedStyle(document.documentElement);
@@ -205,21 +203,39 @@ function headline(...parts) {
   );
 }
 
-function showAnswer([first, second]) {
+function showAnswer(top) {
+  const [first, second] = top;
   if (second.confidence > 0.2) {
-    headline([first.label, true], ["or"], [second.label, true]);
     const letter = first.label.toLowerCase();
     const reason =
       letter !== second.label.toLowerCase()
         ? "It can’t tell these two apart here."
         : "cosuvwxz".includes(letter)
-          ? "Both cases have the same shape, and the model never sees the size."
+          ? "Same shape in both cases, and the model never sees size."
           : "Some fonts draw their small letters as capitals, so it learned both.";
-    $("detail").textContent = `${percent(first.confidence)} ${first.label}, ${percent(second.confidence)} ${second.label}. ${reason}`;
+    headline([first.label, true], ["or"], [second.label, true]);
+    $("detail").textContent = reason;
   } else {
     headline([first.confidence < 0.6 ? "Maybe" : "That’s"], [first.label, true]);
-    $("detail").textContent = `${percent(first.confidence)} sure. The next guess is ${second.label}, at ${percent(second.confidence)}.`;
+    $("detail").textContent = `The model is ${percent(first.confidence)} sure.`;
   }
+  showGuesses(top);
+}
+
+const rows = [0, 1, 2].map(() => {
+  const row = document.createElement("li");
+  row.innerHTML = '<b></b><span class="meter"><i></i></span><span class="value"></span>';
+  $("guesses").append(row);
+  return row;
+});
+
+function showGuesses(top) {
+  rows.forEach((row, i) => {
+    const guess = top[i];
+    row.querySelector("b").textContent = guess?.label ?? "";
+    row.querySelector("i").style.width = `${(guess?.confidence ?? 0) * 100}%`;
+    row.querySelector(".value").textContent = guess ? percent(guess.confidence) : "";
+  });
 }
 
 function rest() {
@@ -227,6 +243,7 @@ function rest() {
   $("detail").textContent = IDLE.detail;
   readDots.show(new Float32Array(784));
   showField(new Array(94).fill(0));
+  showGuesses([]);
 }
 
 function clear() {
@@ -321,7 +338,6 @@ $("chars").addEventListener("keydown", (event) => {
 
 addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-  if (scrollY > innerHeight * 0.7) return;
   if (event.key === "Escape") clear();
   else if (/^[!-~]$/.test(event.key)) {
     event.preventDefault();
@@ -329,93 +345,8 @@ addEventListener("keydown", (event) => {
   }
 });
 
-// ---------- the centring story ----------
-
-const shift = $("shift");
-const shiftCtx = shift.getContext("2d");
-const glyphs = CENTERING.map((g) => ({
-  ...g,
-  before: { ...g.before, dots: [...g.before.dots].map((d) => parseInt(d, 16) / 15) },
-  after: { ...g.after, dots: [...g.after.dots].map((d) => parseInt(d, 16) / 15) },
-}));
-let glyph = glyphs[0];
-let place = 0; // 0 is before the fix, 1 is after
-let side = "before";
-let sliding = 0;
-
-function paintShift() {
-  const size = Math.round(shift.clientWidth * Math.min(devicePixelRatio || 1, 2));
-  if (shift.width !== size) shift.width = shift.height = size;
-  const cell = size / 28;
-  const dot = (x, y, r) => {
-    shiftCtx.beginPath();
-    shiftCtx.arc((x + 0.5) * cell, (y + 0.5) * cell, r * cell, 0, 7);
-  };
-  shiftCtx.clearRect(0, 0, size, size);
-  shiftCtx.fillStyle = "#ffffff55";
-  for (let i = 0; i < 784; i++) { dot(i % 28, Math.floor(i / 28), 0.09); shiftCtx.fill(); }
-
-  const dx = glyph.after.mass[0] - glyph.before.mass[0];
-  const dy = glyph.after.mass[1] - glyph.before.mass[1];
-  shiftCtx.fillStyle = "#fff";
-  for (let i = 0; i < 784; i++) {
-    const x = i % 28;
-    const y = Math.floor(i / 28);
-    const b = glyph.before.dots[i] * (1 - place);
-    const a = glyph.after.dots[i] * place;
-    if (b > 0.02) { dot(x + dx * place, y + dy * place, Math.sqrt(b) * 0.54); shiftCtx.fill(); }
-    if (a > 0.02) { dot(x - dx * (1 - place), y - dy * (1 - place), Math.sqrt(a) * 0.54); shiftCtx.fill(); }
-  }
-  dot(14, 14, 1.15);
-  shiftCtx.strokeStyle = INK;
-  shiftCtx.lineWidth = cell * 0.22;
-  shiftCtx.stroke();
-  dot(glyph.before.mass[0] + dx * place, glyph.before.mass[1] + dy * place, 0.62);
-  shiftCtx.fillStyle = INK;
-  shiftCtx.fill();
-}
-
-function setSide(next) {
-  side = next;
-  document.querySelectorAll(".switch button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.side === side));
-  $("reads").textContent = `It reads ${glyph[side].reads},\n${percent(glyph[side].confidence)} sure`;
-  $("score").textContent = side === "before" ? "73%" : "88%";
-  const goal = side === "before" ? 0 : 1;
-  cancelAnimationFrame(sliding);
-  if (calm.matches) place = goal;
-  const from = place;
-  const start = performance.now();
-  (function slide(time) {
-    const t = Math.min(1, Math.max(0, (time - start) / 700));
-    place = from + (goal - from) * (1 - (1 - t) ** 3);
-    paintShift();
-    if (t < 1 && from !== goal) sliding = requestAnimationFrame(slide);
-  })(start);
-}
-
-document.querySelectorAll(".switch button").forEach((b) => b.addEventListener("click", () => setSide(b.dataset.side)));
-for (const g of glyphs) {
-  const button = Object.assign(document.createElement("button"), { type: "button", textContent: g.char });
-  button.setAttribute("aria-pressed", g === glyph);
-  button.addEventListener("click", () => {
-    glyph = g;
-    [...$("letters").children].forEach((b) => b.setAttribute("aria-pressed", b === button));
-    setSide(side);
-  });
-  $("letters").append(button);
-}
-new ResizeObserver(paintShift).observe(shift);
-
-// ---------- confused pairs, from the 41,114 test images ----------
-
-const PAIRS = [["wW", 256], ["xX", 215], ["vV", 209], ["cC", 174], ["zZ", 162], ["-_", 138], ["0O", 137], ["oO", 135]];
-for (const [pair, count] of PAIRS) {
-  const item = document.createElement("li");
-  item.style.setProperty("--d", Math.sqrt(count / PAIRS[0][1]).toFixed(3));
-  item.append(Object.assign(document.createElement("b"), { textContent: pair }), `${count} times`);
-  $("pairs").append(item);
-}
+// ---------- start ----------
 
 wipeInk();
 showDrawing();
-setSide("before");
+rest();

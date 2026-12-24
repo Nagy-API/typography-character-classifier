@@ -4,7 +4,7 @@
 
 Draw a letter, number or symbol, and a small neural network reads it as 784 dots and picks one of 94 characters. Trained on the TMNIST Alphabet dataset with Keras, served by FastAPI.
 
-![The app reading a drawn g](screenshots/01_reads_a_character.jpg)
+![The app reading a drawn F](screenshots/01_reads_a_character.jpg)
 
 ## The Bug Worth Reading About
 
@@ -12,9 +12,7 @@ The network scored 90% on its test set. On a sample of 2,091 dataset images, it 
 
 The training images are centered by their center of mass, like MNIST. The app centered the bounding box instead, so lopsided characters arrived a few pixels off: an Arial `F` was read as `E` with 88% confidence, and an `L` as `U` with 91%.
 
-Centering the same way as the training data brought the app to **88%** without retraining. The page has an interactive version of this.
-
-![The centering fix](screenshots/03_centering_fix.jpg)
+Centering the same way as the training data brought the app to **88%** without retraining.
 
 ---
 
@@ -34,10 +32,6 @@ The goal of this project is to build, train, evaluate, and deploy an Artificial 
 When two characters are close, the app says so instead of picking one:
 
 ![The app unsure between w and W](screenshots/02_unsure.jpg)
-
-The pairs it confuses most on the test set:
-
-![Confused pairs](screenshots/04_confused_pairs.jpg)
 
 ---
 
@@ -238,7 +232,8 @@ The `/predict` endpoint returns JSON. `model_input` holds the 784 pixels the mod
 A single page in plain HTML, CSS and JavaScript, with no build step.
 
 - Draw with a mouse or finger, upload or drop a photo, or press any character key
-- The answer is the headline, and it names both characters when the model is unsure
+- The answer in large type, naming both characters when the model is unsure
+- The top 3 guesses with their confidence
 - The exact 28 × 28 input the model received, drawn as dots
 - All 94 characters, each with a dot sized by its probability
 - Works with a keyboard and respects reduced motion
@@ -272,9 +267,7 @@ typography-character-classifier/
 │
 ├── screenshots/
 │   ├── 01_reads_a_character.jpg
-│   ├── 02_unsure.jpg
-│   ├── 03_centering_fix.jpg
-│   └── 04_confused_pairs.jpg
+│   └── 02_unsure.jpg
 │
 ├── tests/
 │   └── test_app.py
