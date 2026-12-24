@@ -1,103 +1,54 @@
 const $ = (id) => document.getElementById(id);
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const css = getComputedStyle(document.documentElement);
-const INK = css.getPropertyValue("--ink").trim();
 
-// ---------- dot canvases ----------
+// ---------- the sheet ----------
 
-// Draws `values` (0 to 1, side x side) as dots and eases every dot to its new size.
-function dotCanvas(canvas, side, color, { idle = 0, inset = 0, staggered = false } = {}) {
-  const ctx = canvas.getContext("2d");
-  const now = new Float32Array(side * side);
-  let target = new Float32Array(side * side);
-  let running = false;
+const sheet = $("sheet");
+const pen = sheet.getContext("2d");
 
-  function paint() {
-    const size = Math.round(canvas.clientWidth * Math.min(devicePixelRatio || 1, 2));
-    if (canvas.width !== size) canvas.width = canvas.height = size;
-    ctx.clearRect(0, 0, size, size);
-    const cell = (size * (1 - 2 * inset)) / side;
-    ctx.fillStyle = color;
-    for (let i = 0; i < now.length; i++) {
-      const row = Math.floor(i / side);
-      const shift = staggered ? (row % 2 ? 0.25 : -0.25) : 0;
-      const x = size * inset + ((i % side) + 0.5 + shift) * cell;
-      const y = size * inset + (row + 0.5) * cell;
-      const on = now[i] > 0.03;
-      const r = on ? Math.max(idle, Math.sqrt(now[i]) * 0.6) : idle;
-      if (!r) continue;
-      ctx.globalAlpha = on ? 1 : 0.4;
-      ctx.beginPath();
-      ctx.arc(x, y, r * cell, 0, 7);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  function step() {
-    let moving = false;
-    for (let i = 0; i < now.length; i++) {
-      const gap = target[i] - now[i];
-      if (Math.abs(gap) > 0.01) {
-        now[i] += gap * 0.35;
-        moving = true;
-      } else now[i] = target[i];
-    }
-    paint();
-    running = moving;
-    if (moving) requestAnimationFrame(step);
-  }
-
-  function show(values) {
-    target = values;
-    if (calm.matches) {
-      now.set(values);
-      paint();
-    } else if (!running) {
-      running = true;
-      requestAnimationFrame(step);
-    }
-  }
-
-  new ResizeObserver(paint).observe(canvas);
-  return { show };
+function wipe() {
+  pen.clearRect(0, 0, sheet.width, sheet.height);
+  pen.fillStyle = pen.strokeStyle = "#191714";
+  pen.lineCap = pen.lineJoin = "round";
+  pen.lineWidth = Math.min(sheet.width, sheet.height) * 0.07;
 }
 
-// ---------- drawing ----------
+new ResizeObserver(() => {
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  const width = Math.round(sheet.clientWidth * scale);
+  const height = Math.round(sheet.clientHeight * scale);
+  if (!width || !height || (sheet.width === width && sheet.height === height)) return;
+  const before = Object.assign(document.createElement("canvas"), { width: sheet.width, height: sheet.height });
+  before.getContext("2d").drawImage(sheet, 0, 0);
+  Object.assign(sheet, { width, height });
+  wipe();
+  if (!$("hint").hidden) return;
+  const fit = Math.min(width / before.width, height / before.height);
+  pen.drawImage(before, (width - before.width * fit) / 2, (height - before.height * fit) / 2, before.width * fit, before.height * fit);
+}).observe(sheet);
 
-const INK_SIZE = 280;
-const DISC_SIDE = 46;
-const disc = $("disc");
-const discDots = dotCanvas(disc, DISC_SIDE, "#fff", { idle: 0.09, staggered: true });
-const readDots = dotCanvas($("read"), 28, INK, { inset: 0.15 });
-
-const ink = Object.assign(document.createElement("canvas"), { width: INK_SIZE, height: INK_SIZE });
-const inkCtx = ink.getContext("2d");
-const small = Object.assign(document.createElement("canvas"), { width: DISC_SIDE, height: DISC_SIDE });
-const smallCtx = small.getContext("2d", { willReadFrequently: true });
-smallCtx.imageSmoothingQuality = "high";
-
-function wipeInk() {
-  inkCtx.fillStyle = "#fff";
-  inkCtx.fillRect(0, 0, INK_SIZE, INK_SIZE);
-  inkCtx.strokeStyle = inkCtx.fillStyle = "#000";
-  inkCtx.lineWidth = 21;
-  inkCtx.lineCap = inkCtx.lineJoin = "round";
+function begin() {
+  clearTimeout(timer);
+  request?.abort();
+  wipe();
+  $("hint").hidden = true;
 }
 
-function showDrawing(source = ink) {
-  smallCtx.drawImage(source, 0, 0, DISC_SIDE, DISC_SIDE);
-  const { data } = smallCtx.getImageData(0, 0, DISC_SIDE, DISC_SIDE);
-  discDots.show(Float32Array.from({ length: DISC_SIDE ** 2 }, (_, i) => 1 - data[i * 4] / 255));
+// Prints the photo on the yellow sheet. If the browser cannot open it, shows the pixels the model read.
+function showPhoto(picture) {
+  begin();
+  const fit = Math.min((sheet.width * 0.8) / picture.width, (sheet.height * 0.56) / picture.height);
+  const [width, height] = [picture.width * fit, picture.height * fit];
+  pen.imageSmoothingEnabled = picture.width > 28;
+  pen.filter = "grayscale(1)";
+  pen.drawImage(picture, (sheet.width - width) / 2, (sheet.height - height) * 0.42, width, height);
+  pen.filter = "none";
+  fresh = true;
 }
 
-// An uploaded photo is shown as the character the model found in it.
-function showModelInput(values) {
-  const tiny = Object.assign(document.createElement("canvas"), { width: 28, height: 28 });
-  const pixels = new ImageData(28, 28);
-  values.forEach((v, i) => pixels.data.set([255 - v, 255 - v, 255 - v, 255], i * 4));
-  tiny.getContext("2d").putImageData(pixels, 0, 0);
-  showDrawing(tiny);
+function pixels(values) {
+  const image = new ImageData(28, 28);
+  values.forEach((v, i) => image.data.set([25, 23, 20, v], i * 4));
+  return image;
 }
 
 let fresh = true; // the next stroke starts a new character
@@ -105,71 +56,81 @@ let last = null;
 let timer = 0;
 
 function point(event) {
-  const box = disc.getBoundingClientRect();
-  return [((event.clientX - box.left) / box.width) * INK_SIZE, ((event.clientY - box.top) / box.height) * INK_SIZE];
+  const box = sheet.getBoundingClientRect();
+  return [((event.clientX - box.left) / box.width) * sheet.width, ((event.clientY - box.top) / box.height) * sheet.height];
 }
 
 function strokeTo(next) {
-  inkCtx.beginPath();
-  inkCtx.moveTo(...last);
-  inkCtx.lineTo(next[0] + 0.01, next[1]);
-  inkCtx.stroke();
+  pen.beginPath();
+  pen.moveTo(...last);
+  pen.lineTo(next[0] + 0.01, next[1]);
+  pen.stroke();
   last = next;
 }
 
-disc.addEventListener("pointerdown", (event) => {
+sheet.addEventListener("pointerdown", (event) => {
   if (event.button) return;
   event.preventDefault();
-  try { disc.setPointerCapture(event.pointerId); } catch {}
+  try { sheet.setPointerCapture(event.pointerId); } catch {}
+  if (fresh) begin();
   clearTimeout(timer);
   request?.abort();
-  if (fresh) wipeInk();
   fresh = false;
   last = point(event);
   strokeTo(last);
-  showDrawing();
 });
-disc.addEventListener("pointermove", (event) => {
+sheet.addEventListener("pointermove", (event) => {
   if (!last) return;
   const events = event.getCoalescedEvents?.() ?? [];
   (events.length ? events : [event]).forEach((e) => strokeTo(point(e)));
-  showDrawing();
 });
 for (const type of ["pointerup", "pointercancel"])
-  disc.addEventListener(type, () => {
+  sheet.addEventListener(type, () => {
     if (!last) return;
     last = null;
     // Leave time to lift the pen between two strokes of one character
-    timer = setTimeout(readInk, 320);
+    timer = setTimeout(readSheet, 320);
   });
 
-const FACES = ["Arial", "Georgia", "'Courier New'", "Verdana", "'Times New Roman'"];
-let face = 0;
-
-function type(character) {
-  clearTimeout(timer);
-  wipeInk();
-  inkCtx.font = `bold 190px ${FACES[face++ % FACES.length]}, sans-serif`;
-  const m = inkCtx.measureText(character);
-  inkCtx.fillText(
-    character,
-    (INK_SIZE - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2,
-    (INK_SIZE + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
-  );
+async function type(character, face) {
+  begin();
   fresh = true;
-  showDrawing();
-  readInk();
+  const mine = (request = new AbortController());
+  await document.fonts.load(`100px "${face}"`, character).catch(() => {});
+  if (mine !== request || mine.signal.aborted) return;
+  wipe();
+  const fontOf = (size) => `${size}px "${face}", serif`;
+  pen.font = fontOf(100);
+  let m = pen.measureText(character);
+  const size = Math.min(
+    sheet.height * 0.72,
+    (sheet.width * 80) / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight),
+    (sheet.height * 56) / (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent),
+  );
+  pen.font = fontOf(size);
+  m = pen.measureText(character);
+  pen.fillText(
+    character,
+    (sheet.width - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2,
+    sheet.height * 0.44 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
+  );
+  readSheet();
 }
 
-function readInk() {
-  ink.toBlob((blob) => read(new File([blob], "drawing.png", { type: "image/png" }), false), "image/png");
+function readSheet() {
+  const flat = Object.assign(document.createElement("canvas"), { width: sheet.width, height: sheet.height });
+  const ctx = flat.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, flat.width, flat.height);
+  ctx.drawImage(sheet, 0, 0);
+  flat.toBlob((blob) => read(new File([blob], "drawing.png", { type: "image/png" })), "image/png");
 }
 
 // ---------- asking the model ----------
 
 let request = null;
 
-async function read(file, isPhoto) {
+async function read(file, photo) {
   request?.abort();
   const mine = (request = new AbortController());
   const slow = setTimeout(() => mine === request && ($("detail").textContent = "Reading…"), 500);
@@ -181,9 +142,10 @@ async function read(file, isPhoto) {
     const result = await response.json().catch(() => null);
     if (!response.ok || !result) throw new Error(result?.detail || "The model could not read that image. Try another one.");
     if (mine !== request || mine.signal.aborted) return;
-    if (isPhoto) showModelInput(result.model_input);
-    readDots.show(Float32Array.from(result.model_input, (v) => v / 255));
-    showField(result.probabilities);
+    const seen = pixels(result.model_input);
+    $("read").getContext("2d").putImageData(seen, 0, 0);
+    if (photo === null) showPhoto(await createImageBitmap(seen));
+    showCase(result);
     showAnswer(result.top_predictions);
   } catch (error) {
     if (error.name === "AbortError") return;
@@ -194,64 +156,75 @@ async function read(file, isPhoto) {
   }
 }
 
-const IDLE = { headline: $("headline").textContent, detail: $("detail").textContent.replace(/\s+/g, " ").trim() };
+const IDLE = $("detail").textContent;
 const percent = (p) => (p < 0.01 ? "under 1%" : `${Math.floor(p * 100)}%`);
 
-function headline(...parts) {
-  $("headline").replaceChildren(
-    ...parts.flatMap(([text, big]) => [Object.assign(document.createElement("span"), { textContent: text, className: big ? "big" : "" }), " "]),
-  );
+// The first guess prints in pink. If the model is torn, the second prints over it in green.
+function print(...characters) {
+  pen.save();
+  pen.font = '100px "Alfa Slab One", serif';
+  const wide = Math.max(0.5, ...characters.map((c) => pen.measureText(c).width / 100));
+  pen.restore();
+  $("result").style.setProperty("--wide", wide.toFixed(3));
+  ["pass-1", "pass-2"].forEach((id, i) => {
+    const pass = $(id);
+    pass.textContent = characters[i] ?? "";
+    pass.classList.remove("run");
+    void pass.offsetWidth; // restarts the animation
+    pass.classList.add("run");
+  });
 }
 
 function showAnswer(top) {
   const [first, second] = top;
   if (second.confidence > 0.2) {
     const letter = first.label.toLowerCase();
-    const reason =
+    print(first.label, second.label);
+    $("verdict").textContent = `${first.label} or ${second.label}`;
+    $("detail").textContent =
       letter !== second.label.toLowerCase()
         ? "It can’t tell these two apart here."
         : "cosuvwxz".includes(letter)
           ? "Same shape in both cases, and the model never sees size."
           : "Some fonts draw their small letters as capitals, so it learned both.";
-    headline([first.label, true], ["or"], [second.label, true]);
-    $("detail").textContent = reason;
   } else {
-    headline([first.confidence < 0.6 ? "Maybe" : "That’s"], [first.label, true]);
+    print(first.label);
+    $("verdict").textContent = `${first.confidence < 0.6 ? "Maybe" : "That’s"} ${first.label}`;
     $("detail").textContent = `The model is ${percent(first.confidence)} sure.`;
   }
   showGuesses(top);
+  $("result").classList.add("answered");
 }
 
 const rows = [0, 1, 2].map(() => {
   const row = document.createElement("li");
-  row.innerHTML = '<b></b><span class="meter"><i></i></span><span class="value"></span>';
+  row.innerHTML = "<i></i><b></b><span></span>";
   $("guesses").append(row);
   return row;
 });
 
 function showGuesses(top) {
   rows.forEach((row, i) => {
-    const guess = top[i];
-    row.querySelector("b").textContent = guess?.label ?? "";
-    row.querySelector("i").style.width = `${(guess?.confidence ?? 0) * 100}%`;
-    row.querySelector(".value").textContent = guess ? percent(guess.confidence) : "";
+    row.style.setProperty("--p", top[i]?.confidence ?? 0);
+    row.querySelector("b").textContent = top[i]?.label ?? "";
+    row.querySelector("span").textContent = top[i] ? percent(top[i].confidence) : "";
   });
 }
 
 function rest() {
-  $("headline").textContent = IDLE.headline;
-  $("detail").textContent = IDLE.detail;
-  readDots.show(new Float32Array(784));
-  showField(new Array(94).fill(0));
+  $("result").classList.remove("answered");
+  $("verdict").textContent = "";
+  $("detail").textContent = IDLE;
+  $("read").getContext("2d").clearRect(0, 0, 28, 28);
+  print();
+  showCase(null);
   showGuesses([]);
 }
 
 function clear() {
-  clearTimeout(timer);
-  request?.abort();
-  wipeInk();
+  begin();
   fresh = true;
-  showDrawing();
+  $("hint").hidden = false;
   $("problem").textContent = "";
   $("file").value = "";
   rest();
@@ -284,19 +257,20 @@ async function openPhoto(file) {
     $("problem").textContent = "That file is not an image. Choose a PNG or JPG.";
     return;
   }
-  read(await shrinkLargeFile(file), true);
+  const picture = await createImageBitmap(file).catch(() => null);
+  if (picture) showPhoto(picture);
+  read(await shrinkLargeFile(file), picture);
 }
 $("file").addEventListener("change", (event) => openPhoto(event.target.files[0]));
 
-const stage = document.querySelector(".stage");
 addEventListener("dragover", (event) => {
   event.preventDefault();
-  stage.classList.add("over");
+  sheet.parentElement.classList.add("over");
 });
-addEventListener("dragleave", (event) => event.relatedTarget || stage.classList.remove("over"));
+addEventListener("dragleave", (event) => event.relatedTarget || sheet.parentElement.classList.remove("over"));
 addEventListener("drop", (event) => {
   event.preventDefault();
-  stage.classList.remove("over");
+  sheet.parentElement.classList.remove("over");
   openPhoto(event.dataTransfer.files[0]);
 });
 
@@ -304,23 +278,41 @@ addEventListener("drop", (event) => {
 
 const codes = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String.fromCharCode(from + i));
 const SYMBOLS = [...codes(33, 47), ...codes(58, 64), ...codes(91, 96), ...codes(123, 126)];
-// Capitals sit right above their small letters, so a confused pair shows up as two dots in one column
+const FACES = [
+  "Alfa Slab One", "Pacifico", "Anton", "Abril Fatface", "Righteous", "Lobster",
+  "Limelight", "Chango", "Oleo Script", "Rye", "Shrikhand",
+];
+
+// Capitals sit right above their small letters, so a confused pair shows up in one column
 const cells = [...codes(65, 90), ...codes(97, 122), ...codes(48, 57), ...SYMBOLS].map((character, i) => {
   const button = document.createElement("button");
+  const glyph = Object.assign(document.createElement("span"), { textContent: character });
+  const cell = { button, character, face: i % FACES.length, used: false };
+  const dress = () => (glyph.style.fontFamily = `"${FACES[cell.face]}", serif`);
   button.type = "button";
   button.tabIndex = i ? -1 : 0;
   button.setAttribute("aria-label", `Try ${character}`);
-  button.append(Object.assign(document.createElement("span"), { textContent: character }));
-  button.addEventListener("click", () => type(character));
+  button.append(glyph);
+  button.addEventListener("click", () => {
+    if (cell.used) cell.face = (cell.face + 1) % FACES.length;
+    cell.used = true;
+    dress();
+    type(character, FACES[cell.face]);
+  });
+  dress();
   $("chars").append(button);
-  return { button, index: character.charCodeAt(0) - 33 };
+  return cell;
 });
 
-function showField(probabilities) {
-  for (const { button, index } of cells) {
-    const p = probabilities[index];
-    button.style.setProperty("--p", p < 0.001 ? 0 : Math.sqrt(p).toFixed(3)); // dot area follows probability
-    button.classList.toggle("sure", p > 0.15);
+// Each character fills up with ink as far as the model believes in it
+function showCase(result) {
+  const ranks = result?.top_predictions.map((guess) => guess.label) ?? [];
+  for (const { button, character } of cells) {
+    const p = result?.probabilities[character.charCodeAt(0) - 33] ?? 0;
+    button.style.setProperty("--p", p < 0.01 ? 0 : p.toFixed(3));
+    const rank = ranks.indexOf(character);
+    if (rank >= 0) button.className = `rank-${rank + 1}`;
+    else if (result) button.className = "";
   }
 }
 
@@ -341,12 +333,18 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape") clear();
   else if (/^[!-~]$/.test(event.key)) {
     event.preventDefault();
-    type(event.key);
+    cells.find((cell) => cell.character === event.key).button.click();
   }
 });
 
 // ---------- start ----------
 
-wipeInk();
-showDrawing();
+// Slightly uneven ink, like a real print
+const grain = Object.assign(document.createElement("canvas"), { width: 160, height: 160 });
+const speckle = new ImageData(160, 160);
+for (let i = 3; i < speckle.data.length; i += 4) speckle.data[i] = Math.random() < 0.1 ? 150 : 255;
+grain.getContext("2d").putImageData(speckle, 0, 0);
+document.documentElement.style.setProperty("--grain", `url(${grain.toDataURL()})`);
+
+wipe();
 rest();

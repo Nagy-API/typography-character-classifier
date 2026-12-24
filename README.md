@@ -4,7 +4,7 @@
 
 Draw a letter, number or symbol, and a small neural network reads it as 784 dots and picks one of 94 characters. Trained on the TMNIST Alphabet dataset with Keras, served by FastAPI.
 
-![The app reading a drawn F](screenshots/01_reads_a_character.jpg)
+![The app reading a g](screenshots/01_reads_a_character.jpg)
 
 ## The Bug Worth Reading About
 
@@ -232,10 +232,10 @@ The `/predict` endpoint returns JSON. `model_input` holds the 784 pixels the mod
 A single page in plain HTML, CSS and JavaScript, with no build step.
 
 - Draw with a mouse or finger, upload or drop a photo, or press any character key
-- The answer in large type, naming both characters when the model is unsure
+- The answer printed in pink ink. When the model is unsure, the second guess prints over it in green
 - The top 3 guesses with their confidence
-- The exact 28 × 28 input the model received, drawn as dots
-- All 94 characters, each with a dot sized by its probability
+- The exact 28 × 28 input the model received
+- All 94 characters in fonts from the dataset, each filling with ink by its probability. Press one to try it, press again to change the font
 - Works with a keyboard and respects reduced motion
 
 The model learned printed type, so neat drawings work better than handwriting.
@@ -416,4 +416,4 @@ Possible improvements:
 
 **Youssef Nagy**: [youssefnagy.cc](https://youssefnagy.cc/)
 
-The page uses the Handjet and Alexandria fonts, both under the SIL Open Font License.
+The fonts in `app/static/fonts` are under the SIL Open Font License. Their copyright notices are in `OFL.txt` there.
