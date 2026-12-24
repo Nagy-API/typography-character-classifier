@@ -194,6 +194,8 @@ models/label_classes.npy
 
 The model is deployed using FastAPI.
 
+The API reads the weights from `tmnist_ann_model.keras` and runs the network with NumPy. It gives the same predictions as Keras without installing TensorFlow, which is too large for hosts like Vercel.
+
 The API contains:
 
 | Endpoint | Method | Description |
@@ -405,7 +407,6 @@ Possible improvements:
 - Replace the ANN with a CNN for better image feature extraction
 - Add more handwritten-like samples
 - Add data augmentation
-- Deploy the API online
 - Add Docker support
 - Improve preprocessing for hand-drawn characters
 

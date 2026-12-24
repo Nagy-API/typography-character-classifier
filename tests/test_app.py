@@ -1,6 +1,8 @@
 """Run from the project root with: python -m unittest discover tests"""
 import asyncio
+import importlib.util
 import io
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -13,6 +15,7 @@ from starlette.datastructures import Headers
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from app import main  # noqa: E402
 from app.main import predict, preprocess_image  # noqa: E402
 
 SAMPLES = ROOT / "sample_inputs"
@@ -65,6 +68,23 @@ class PreprocessingMatchesTrainingData(unittest.TestCase):
         for name in ("5", "A"):
             result = upload((SAMPLES / f"sample_{name}.png").read_bytes())
             self.assertEqual(result["predicted_label"], name)
+
+
+class ModelRunsWithoutTensorFlow(unittest.TestCase):
+    def test_app_does_not_load_tensorflow(self):
+        # TensorFlow is far larger than the size limit of serverless hosts
+        code = "import sys, app.main; sys.exit('tensorflow' in sys.modules or 'keras' in sys.modules)"
+        self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True).returncode, 0)
+
+    @unittest.skipUnless(importlib.util.find_spec("tensorflow"), "TensorFlow is not installed")
+    def test_probabilities_match_keras(self):
+        import tensorflow as tf
+
+        inputs = [preprocess_image(path.read_bytes()) for path in sorted(SAMPLES.glob("*.png"))]
+        inputs.append(np.random.default_rng(0).random((200, 784), dtype="float32"))
+        batch = np.concatenate(inputs)
+        expected = tf.keras.models.load_model(main.MODEL_PATH).predict(batch, verbose=0)
+        np.testing.assert_allclose(main.predict_probabilities(batch), expected, atol=1e-5)
 
 
 class ImageFormats(unittest.TestCase):

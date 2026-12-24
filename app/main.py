@@ -1,10 +1,12 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
-import tensorflow as tf
+import h5py
 import numpy as np
 import io
+import json
 import os
+import zipfile
 
 
 app = FastAPI(title="TMNIST Character Classifier")
@@ -29,8 +31,44 @@ if not os.path.exists(MODEL_PATH):
 if not os.path.exists(CLASSES_PATH):
     raise FileNotFoundError(f"Classes file not found: {CLASSES_PATH}")
 
-model = tf.keras.models.load_model(MODEL_PATH)
+
+def load_dense_layers(path: str) -> list:
+    """
+    Read the Dense layers of the saved Keras model as (kernel, bias, activation).
+    The network is small enough to run with NumPy, so TensorFlow is only needed for training.
+    """
+    with zipfile.ZipFile(path) as archive:
+        config = json.loads(archive.read("config.json"))["config"]
+        weights = io.BytesIO(archive.read("model.weights.h5"))
+
+    layers = []
+    with h5py.File(weights, "r") as file:
+        for layer in config["layers"]:
+            kind = layer["class_name"]
+            if kind == "Dense":
+                name, activation = layer["config"]["name"], layer["config"]["activation"]
+                if activation not in ("relu", "softmax"):
+                    raise ValueError(f"Unsupported activation: {activation}")
+                variables = file[f"layers/{name}/vars"]
+                layers.append((variables["0"][()], variables["1"][()], activation))
+            elif kind not in ("InputLayer", "Dropout"):  # these do nothing at prediction time
+                raise ValueError(f"Unsupported layer: {kind}")
+    return layers
+
+
+dense_layers = load_dense_layers(MODEL_PATH)
 classes = np.load(CLASSES_PATH, allow_pickle=True)
+
+
+def predict_probabilities(x: np.ndarray) -> np.ndarray:
+    for kernel, bias, activation in dense_layers:
+        x = x @ kernel + bias
+        if activation == "relu":
+            x = np.maximum(x, 0)
+        else:
+            x = np.exp(x - x.max(axis=1, keepdims=True))
+            x = x / x.sum(axis=1, keepdims=True)
+    return x
 
 
 # =========================
@@ -193,7 +231,7 @@ async def predict(file: UploadFile = File(...)):
 
     processed_image = preprocess_image(image_bytes)
 
-    prediction_probs = model.predict(processed_image, verbose=0)[0]
+    prediction_probs = predict_probabilities(processed_image)[0]
 
     predicted_index = int(np.argmax(prediction_probs))
     predicted_label = str(classes[predicted_index])

@@ -825,6 +825,32 @@
         }
       });
 
+      // Hosts such as Vercel reject request bodies over 4.5 MB, and phone photos are often larger
+      async function shrinkLargeFile(file) {
+        if (file.size <= 4 * 1024 * 1024) return file;
+
+        const bitmap = await createImageBitmap(file).catch(function () {
+          return null;
+        });
+        if (!bitmap) return file;
+
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const small = document.createElement("canvas");
+        small.width = Math.max(1, Math.round(bitmap.width * scale));
+        small.height = Math.max(1, Math.round(bitmap.height * scale));
+
+        const smallCtx = small.getContext("2d");
+        smallCtx.fillStyle = "white";
+        smallCtx.fillRect(0, 0, small.width, small.height);
+        smallCtx.drawImage(bitmap, 0, 0, small.width, small.height);
+
+        const blob = await new Promise(function (resolve) {
+          small.toBlob(resolve, "image/jpeg", 0.92);
+        });
+
+        return new File([blob], "photo.jpg", { type: "image/jpeg" });
+      }
+
       async function canvasToFile() {
         const blob = await new Promise(function (resolve) {
           canvas.toBlob(resolve, "image/png");
@@ -842,7 +868,7 @@
             return;
           }
 
-          formData.append("file", selectedFile);
+          formData.append("file", await shrinkLargeFile(selectedFile));
         } else {
           if (!hasDrawing) {
             setStatus("Draw a character first.", "error");
