@@ -110,6 +110,8 @@ class PageFiles(unittest.TestCase):
         styles = (app_dir / "static" / "style.css").read_text(encoding="utf-8")
         wanted = [app_dir / path for path in re.findall(r'(?:href|src)="/(static/[^"]+)"', page)]
         wanted += [app_dir / "static" / path for path in re.findall(r'url\("(fonts/[^"]+)"\)', styles)]
+        script = (app_dir / "static" / "app.js").read_text(encoding="utf-8")
+        wanted += [app_dir / "static" / path for path in re.findall(r'from "\./([^"]+)"', script)]
         self.assertGreater(len(wanted), 3)
         self.assertEqual([str(path) for path in wanted if not path.is_file()], [])
 

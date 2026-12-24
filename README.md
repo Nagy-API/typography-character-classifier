@@ -2,9 +2,11 @@
 
 **Live app: [typography-character-classifier.vercel.app](https://typography-character-classifier.vercel.app)**
 
-Draw a letter, number or symbol, and a small neural network reads it as 784 dots and picks one of 94 characters. Trained on the TMNIST Alphabet dataset with Keras, served by FastAPI.
+Meet Gulp, a character that reads characters. Draw a letter, number or symbol, or throw it one from the heap. It swallows it, chews it down to the 28 × 28 pixels a small neural network reads, and its body turns into the character it recognised.
 
-![The app reading a g](screenshots/01_reads_a_character.jpg)
+![Gulp after eating a g](screenshots/01_reads_a_character.jpg)
+
+The network picks one of 94 characters. It was trained on the TMNIST Alphabet dataset with Keras and is served by FastAPI.
 
 ## The Bug Worth Reading About
 
@@ -29,9 +31,9 @@ The goal of this project is to build, train, evaluate, and deploy an Artificial 
 
 ## More Screens
 
-When two characters are close, the app says so instead of picking one:
+While Gulp is chewing, its belly shows the exact pixels the model received:
 
-![The app unsure between w and W](screenshots/02_unsure.jpg)
+![The 28 by 28 input inside the belly](screenshots/02_what_the_model_reads.jpg)
 
 ---
 
@@ -231,11 +233,12 @@ The `/predict` endpoint returns JSON. `model_input` holds the 784 pixels the mod
 
 A single page in plain HTML, CSS and JavaScript, with no build step.
 
-- Draw with a mouse or finger, upload or drop a photo, or press any character key
-- The answer printed in pink ink. When the model is unsure, the second guess prints over it in green
-- The top 3 guesses with their confidence
-- The exact 28 × 28 input the model received
-- All 94 characters in fonts from the dataset, each filling with ink by its probability. Press one to try it, press again to change the font
+- Draw anywhere with a mouse or finger, throw or tap a character from the heap, upload or drop a photo, or press any character key
+- A soft body that melts into the answer. Each character is a distance field and an inflated height map, blended with a spring and lit in a WebGL shader
+- When the model is torn between two characters, the body moves between both, spending as long in each as the model believes in it
+- The exact 28 × 28 input the model received, shown in the belly
+- The top 3 guesses with their confidence, and an honest answer when it gets a character from the heap wrong
+- A heap of characters in 11 fonts from the dataset, with its own small physics
 - Works with a keyboard and respects reduced motion
 
 The model learned printed type, so neat drawings work better than handwriting.
@@ -250,7 +253,7 @@ typography-character-classifier/
 ├── app/
 │   ├── main.py
 │   ├── index.html
-│   └── static/          # styles, script, fonts
+│   └── static/          # styles, scripts, fonts
 │
 ├── models/
 │   ├── tmnist_ann_model.keras
@@ -267,7 +270,7 @@ typography-character-classifier/
 │
 ├── screenshots/
 │   ├── 01_reads_a_character.jpg
-│   └── 02_unsure.jpg
+│   └── 02_what_the_model_reads.jpg
 │
 ├── tests/
 │   └── test_app.py

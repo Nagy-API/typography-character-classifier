@@ -3,65 +3,45 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Character classifier: draw a character and a neural network reads it</title>
+    <title>Gulp eats characters and tells you which one it was</title>
     <meta
       name="description"
-      content="Draw any letter, number or symbol and a small neural network trained on thousands of fonts tells you which one it is."
+      content="Draw a letter, number or symbol and feed it to Gulp, an ink drop with a small neural network inside. It turns into the character it read."
     />
-    <meta name="theme-color" content="#ffd800" />
+    <meta name="theme-color" content="#0c4b45" />
     <link
       rel="icon"
-      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23ffd800'/><path d='M5 27 13 5h6l8 22h-7l-1-4h-6l-1 4zm9-9h4l-2-7z' fill='%23191714'/></svg>"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M60 2C57 26 94 34 94 60 94 82 74 96 50 96S6 82 6 60C6 34 45 30 60 2z' fill='%23ff6b1a'/><circle cx='36' cy='56' r='10' fill='white'/><circle cx='64' cy='56' r='10' fill='white'/><circle cx='37' cy='57' r='5' fill='%232a0a04'/><circle cx='65' cy='57' r='5' fill='%232a0a04'/></svg>"
     />
-    <link rel="preload" href="/static/fonts/alfa-slab-one.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/static/fonts/chango.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/static/style.css" />
     <script type="module" src="/static/app.js"></script>
   </head>
 
   <body>
-    <main class="tool">
-      <section class="sheet" aria-label="Your character">
-        <canvas id="sheet" role="img" aria-label="Drawing area. You can also press a character key or pick a character from the list below."></canvas>
-        <p class="brand">Character classifier</p>
-        <p class="hint" id="hint">Draw here</p>
-        <div class="actions">
-          <label class="button">
-            <input id="file" type="file" accept="image/*" />
-            Upload a photo
-          </label>
-          <button class="button quiet" id="clear" type="button">Clear</button>
-        </div>
-        <figure class="read">
-          <figcaption>What the model reads</figcaption>
-          <canvas id="read" width="28" height="28" role="img" aria-label="The 28 by 28 pixels the model reads"></canvas>
-        </figure>
-      </section>
+    <main>
+      <canvas id="ground" aria-hidden="true"></canvas>
+      <canvas id="body" aria-hidden="true"></canvas>
+      <canvas id="stage" role="img" aria-label="Gulp, an orange ink drop, above a heap of characters. Draw a character anywhere, or press its key."></canvas>
 
-      <section class="result" id="result" aria-label="The model’s answer">
-        <a class="code" href="https://github.com/Nagy-API/typography-character-classifier">Code on GitHub</a>
-        <div class="print">
-          <h1>Draw any character.</h1>
-          <b class="pass" id="pass-1" aria-hidden="true"></b>
-          <b class="pass" id="pass-2" aria-hidden="true"></b>
-        </div>
-        <div class="say">
-          <div aria-live="polite">
-            <p class="verdict" id="verdict"></p>
-            <p id="detail">A letter, a number or a symbol. The model picks one of 94.</p>
-          </div>
-          <p class="problem" id="problem" role="alert"></p>
-          <ol id="guesses" aria-label="Top 3 guesses"></ol>
-        </div>
-      </section>
+      <header>
+        <p class="name">Gulp</p>
+        <a href="https://github.com/Nagy-API/typography-character-classifier">Code on GitHub</a>
+      </header>
 
-      <section class="case" aria-labelledby="case-title">
-        <h2 id="case-title">Or press one. These are fonts it trained on, and a second press changes the font.</h2>
-        <div id="chars" role="group" aria-labelledby="case-title"></div>
-      </section>
+      <div class="talk">
+        <div aria-live="polite">
+          <h1 id="headline">Feed me a letter.</h1>
+          <p id="detail">Draw one anywhere, or throw me one from the heap. Numbers and symbols taste fine too.</p>
+        </div>
+        <ol id="guesses" aria-label="Top 3 guesses" hidden></ol>
+        <label class="button">
+          <input id="file" type="file" accept="image/*" />
+          Feed me a photo
+        </label>
+      </div>
+
+      <p class="by">Made by <a href="https://youssefnagy.cc/">Youssef Nagy</a></p>
     </main>
-
-    <footer>
-      Built by <a href="https://youssefnagy.cc/">Youssef Nagy</a>. The model learned printed fonts, so neat drawings work best.
-    </footer>
   </body>
 </html>

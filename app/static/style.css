@@ -11,132 +11,84 @@
 @font-face { font-family: "Oleo Script"; src: url("fonts/oleo-script.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Familjen Grotesk"; src: url("fonts/familjen-grotesk.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 
-/* Three inks on white paper. Overlapping inks multiply, as they do on a press. */
 :root {
-  --yellow: #ffd800;
-  --pink: #ff4fa3;
-  --green: #00b27a;
-  --orange: #ff9a1f;
-  --ink: #191714;
-  --white: #ffffff;
-  --quiet: #5d5850;
-  --gutter: clamp(20px, 2.6vw, 40px);
-  --slab: "Alfa Slab One", Georgia, serif;
+  --room: #0c4b45;
+  --ground: #115c53;
+  --mint: #e6fff3;
+  --haze: #a8dcc9;
+  --ink: #ff6b1a;
+  --gutter: clamp(20px, 4vw, 64px);
 }
 
 * { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
 body {
-  background: var(--white);
-  color: var(--ink);
-  font: 400 17px/1.45 "Familjen Grotesk", system-ui, sans-serif;
+  background: var(--room);
+  color: var(--mint);
+  font: 400 18px/1.5 "Familjen Grotesk", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow: hidden;
 }
 a { color: inherit; text-underline-offset: 4px; }
-button { font: inherit; color: inherit; cursor: pointer; }
-canvas { display: block; }
-:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 4px; }
 
-.tool { display: grid; grid-template: "sheet result" clamp(430px, 61svh, 680px) "case case" auto / 45fr 55fr; }
+main { position: relative; height: 100dvh; min-height: 480px; overflow: hidden; background: linear-gradient(var(--room) 73%, var(--ground) 73%); }
+canvas { position: absolute; display: block; }
+#ground, #stage { inset: 0; width: 100%; height: 100%; }
+#stage { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 
-/* the sheet you draw on */
-.sheet { grid-area: sheet; position: relative; background: var(--yellow); overflow: hidden; }
-#sheet { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: multiply; cursor: crosshair; touch-action: none; user-select: none; }
-.sheet.over { box-shadow: inset 0 0 0 8px var(--ink); }
-.brand { position: absolute; left: var(--gutter); top: 22px; font-weight: 700; font-size: 19px; line-height: 1.2; pointer-events: none; }
-.hint { position: absolute; inset: 0; display: grid; place-items: center; font: 400 clamp(44px, 5vw, 76px)/1 var(--slab); color: #dfb900; pointer-events: none; }
-.hint[hidden] { display: none; }
-.actions { position: absolute; left: var(--gutter); bottom: 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+header { position: absolute; inset: 0 0 auto; padding: 22px var(--gutter); display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+header a { pointer-events: auto; }
+.name { font: 400 26px/1 Chango, sans-serif; color: var(--ink); }
+
+/* what it says */
+.talk { position: absolute; left: var(--gutter); top: 17%; width: min(39vw, 520px); pointer-events: none; }
+h1 { font: 400 clamp(42px, 4.9vw, 78px)/1.02 Chango, sans-serif; text-wrap: balance; overflow-wrap: anywhere; }
+#detail { margin-top: 16px; max-width: 25em; color: var(--haze); text-wrap: pretty; }
 .button {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  min-height: 46px;
-  padding: 0 20px;
-  border: 2px solid var(--ink);
+  min-height: 50px;
+  margin-top: 26px;
+  padding: 0 24px;
+  border-radius: 25px 25px 25px 8px;
   background: var(--ink);
-  color: var(--white);
-  font-size: 16px;
+  color: #2a0a04;
   font-weight: 700;
   cursor: pointer;
+  transition: border-radius 0.25s;
 }
-.button:hover { background: #3b362f; }
-.button.quiet { background: var(--yellow); color: var(--ink); }
-.button.quiet:hover { background: var(--white); }
+.button:hover { border-radius: 25px 8px 25px 25px; }
 .button input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.button:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
-.read { position: absolute; right: var(--gutter); bottom: 24px; width: 92px; pointer-events: none; }
-.read figcaption { margin-bottom: 6px; font-size: 14px; line-height: 1.2; }
-#read { width: 92px; height: 92px; background: var(--white); image-rendering: pixelated; }
+.button:has(:focus-visible) { outline: 3px solid var(--mint); outline-offset: 4px; }
 
-/* the printed answer */
-.result { grid-area: result; position: relative; padding: 0 var(--gutter); display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 20vw, 290px); gap: var(--gutter); }
-.code { position: absolute; right: var(--gutter); top: 22px; font-size: 16px; }
-.print { container-type: size; position: relative; display: grid; place-items: center; isolation: isolate; }
-.print > * { grid-area: 1 / 1; }
-h1 { justify-self: start; font: 400 min(18.5cqw, 104px)/0.98 var(--slab); color: var(--pink); }
-.answered h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.pass {
-  font: 400 min(82cqh, 98cqw / var(--wide, 1))/1.2 var(--slab); /* --wide is the character width in em */
-  white-space: pre;
-  mix-blend-mode: multiply;
-  -webkit-mask: var(--grain, none);
-  mask: var(--grain, none);
+#guesses { list-style: none; padding: 0; margin-top: 20px; max-width: 340px; }
+#guesses[hidden] { display: none; }
+#guesses li { display: grid; grid-template-columns: 42px minmax(0, 1fr) 76px; gap: 12px; align-items: center; height: 40px; }
+#guesses b { font: 400 25px/1 Chango, sans-serif; }
+#guesses i { height: 12px; border-radius: 6px; background: linear-gradient(var(--mint), var(--mint)) 0 / calc(max(var(--p, 0), 0.02) * 100%) no-repeat #1c6d62; }
+#guesses li:first-child i { background-image: linear-gradient(var(--ink), var(--ink)); }
+#guesses span { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.by { position: absolute; right: var(--gutter); top: 62px; font-size: 15px; color: var(--haze); pointer-events: none; }
+.by a { pointer-events: auto; }
+
+@media (max-width: 819px) {
+  main { background: linear-gradient(var(--room) 72%, var(--ground) 72%); }
+  header { padding: 16px var(--gutter); font-size: 16px; }
+  .by { display: none; }
+  .talk { top: 62px; right: var(--gutter); width: auto; }
+  h1 { font-size: clamp(32px, 10.4vw, 52px); }
+  #detail { margin-top: 8px; font-size: 16px; line-height: 1.4; }
+  .button { min-height: 44px; margin-top: 12px; padding: 0 18px; font-size: 16px; }
+  #guesses { display: flex; gap: 18px; margin-top: 8px; max-width: none; }
+  #guesses li { display: flex; gap: 7px; height: 32px; }
+  #guesses i { display: none; }
+  #guesses b { font-size: 21px; }
+  #guesses li:first-child b { color: var(--ink); }
 }
-#pass-1 { color: var(--pink); }
-#pass-2 { color: var(--green); }
-.pass.run { animation: print 0.42s cubic-bezier(0.25, 0.7, 0.3, 1) backwards; }
-#pass-2.run { animation-delay: 0.24s; }
-@keyframes print { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
-
-.say { align-self: end; padding-bottom: 24px; }
-.verdict { font: 400 38px/1.1 var(--slab); white-space: pre-wrap; }
-#detail { margin-top: 6px; text-wrap: pretty; }
-.problem { font-weight: 700; }
-#guesses { list-style: none; padding: 0; margin-top: 18px; visibility: hidden; }
-.answered #guesses { visibility: visible; }
-#guesses li { position: relative; display: flex; justify-content: space-between; align-items: center; height: 48px; margin-top: 6px; padding: 0 12px; background: #f1f0ee; font-weight: 700; font-variant-numeric: tabular-nums; }
-#guesses i { position: absolute; inset: 0; transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform 0.4s cubic-bezier(0.25, 0.7, 0.3, 1); }
-#guesses b { position: relative; font: 400 28px/1 var(--slab); }
-#guesses span { position: relative; }
-#guesses li:nth-child(1) i, .rank-1::before { background: var(--pink); }
-#guesses li:nth-child(2) i, .rank-2::before { background: var(--green); }
-#guesses li:nth-child(3) i, .rank-3::before { background: var(--orange); }
-
-/* the 94 characters */
-.case { grid-area: case; padding: 20px var(--gutter) 0; border-top: 2px solid var(--ink); }
-.case h2 { font: inherit; margin-bottom: 8px; }
-#chars { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); margin: 0 -4px; }
-#chars button { position: relative; height: clamp(46px, 6.6svh, 62px); padding: 0; border: 0; background: none; font-size: 32px; line-height: 1; }
-#chars button::before { content: ""; position: absolute; inset: 1px; transform: scaleY(var(--p, 0)); transform-origin: bottom; transition: transform 0.4s cubic-bezier(0.25, 0.7, 0.3, 1); }
-#chars button span { position: relative; }
-#chars button:hover { background: var(--yellow); }
-
-footer { padding: 24px var(--gutter) 28px; font-size: 16px; color: var(--quiet); }
-
-@media (max-width: 1080px) {
-  #chars { grid-template-columns: repeat(13, minmax(0, 1fr)); }
-}
-@media (max-width: 820px) {
-  .tool { grid-template: "sheet" clamp(340px, 52svh, 460px) "result" auto "case" auto / minmax(0, 1fr); }
-  .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; min-height: 250px; }
-  .code { position: static; grid-column: 1 / -1; grid-row: 2; padding-bottom: 20px; }
-  .print { min-height: 230px; }
-  .say { align-self: center; padding: 20px 0; }
-  .result:not(.answered) { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .result:not(.answered) .print { min-height: 0; height: 142px; align-items: end; }
-  .result:not(.answered) .say { padding: 4px 0 16px; }
-  .result:not(.answered) .code { grid-row: 3; }
-  .result:not(.answered) #guesses { display: none; }
-  .verdict { font-size: 30px; }
-  #guesses { margin-top: 12px; }
-  #guesses li { height: 40px; }
-  .button { padding: 0 14px; }
-  .read, #read { width: 76px; }
-  #read { height: 76px; }
-  .read figcaption { font-size: 13px; }
-  #chars { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
-  #chars button { height: 50px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pass.run { animation: none; }
-  #chars button::before, #guesses i { transition: none; }
+@media (max-height: 560px) and (min-width: 820px) {
+  .talk { top: 13%; }
+  h1 { font-size: 38px; }
 }
