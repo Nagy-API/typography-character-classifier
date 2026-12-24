@@ -1,8 +1,18 @@
 # Typography Character Classifier using ANN + FastAPI
 
-A complete machine learning project for classifying typographic characters from grayscale images.
+**Live app: [typography-character-classifier.vercel.app](https://typography-character-classifier.vercel.app)**
 
-The model is trained on the TMNIST Alphabet dataset and deployed using FastAPI. The app supports both image upload and drawing a character directly in the browser.
+Draw a letter, number or symbol, and a small neural network reads it as 784 dots and picks one of 94 characters. Trained on the TMNIST Alphabet dataset with Keras, served by FastAPI.
+
+![The app reading a drawn F](screenshots/01_reads_a_character.jpg)
+
+## The Bug Worth Reading About
+
+The network scored 90% on its test set. On a sample of 2,091 dataset images, it read 91% correctly when fed the pixels directly, but only **73%** when the same images went through the app.
+
+The training images are centered by their center of mass, like MNIST. The app centered the bounding box instead, so lopsided characters arrived a few pixels off: an Arial `F` was read as `E` with 88% confidence, and an `L` as `U` with 91%.
+
+Centering the same way as the training data brought the app to **88%** without retraining.
 
 ---
 
@@ -17,19 +27,11 @@ The goal of this project is to build, train, evaluate, and deploy an Artificial 
 
 ---
 
-## Demo
+## More Screens
 
-### Home Page
-![Home Page](screenshots/01_home_page.png)
+When two characters are close, the app says so instead of picking one:
 
-### Upload Prediction
-![Upload Prediction](screenshots/02_upload_prediction.png)
-
-### Draw Prediction
-![Draw Prediction](screenshots/03_draw_prediction.png)
-
-### Top 3 Predictions
-![Top 3 Predictions](screenshots/04_top3_predictions.png)
+![The app unsure between w and W](screenshots/02_unsure.jpg)
 
 ---
 
@@ -127,6 +129,7 @@ Validation data was used during training to monitor model performance and detect
 The model was evaluated using:
 
 - Test accuracy
+- Accuracy on unseen fonts
 - Classification report
 - Confusion matrix
 - Top confusion pairs
@@ -138,6 +141,8 @@ Validation Accuracy: ~89.99%
 Test Accuracy: ~90.01%
 Test Loss: ~0.3065
 ```
+
+The test split is random, so the same font can appear in both training and testing. To check that this does not inflate the score, the same network was trained again with whole font families kept out of training. It reached **~89.6%** on 378 font families it had never seen.
 
 Most common mistakes were between visually similar characters, such as:
 
@@ -170,10 +175,10 @@ These plots help check whether the model is improving normally, overfitting, or 
 
 The prediction system:
 
-1. Takes an image
+1. Takes an image and applies the phone camera rotation if there is one
 2. Converts it to grayscale
-3. Crops and centers the character
-4. Resizes it to `28 × 28`
+3. Crops the character and resizes its longest side to `20` pixels
+4. Places it on a `28 × 28` canvas, centered by its center of mass like the training images
 5. Normalizes pixel values
 6. Flattens it to `784` values
 7. Predicts the class
@@ -191,6 +196,8 @@ models/label_classes.npy
 
 The model is deployed using FastAPI.
 
+The API reads the weights from `tmnist_ann_model.keras` and runs the network with NumPy. It gives the same predictions as Keras without installing TensorFlow, which is too large for hosts like Vercel.
+
 The API contains:
 
 | Endpoint | Method | Description |
@@ -199,7 +206,9 @@ The API contains:
 | `/predict` | POST | Receives an image and returns prediction |
 | `/health` | GET | Simple health check |
 
-The `/predict` endpoint returns JSON:
+Uploads are limited to 10 MB and 50 megapixels. Larger images return `413`, and invalid or damaged images return `400`.
+
+The `/predict` endpoint returns JSON. `model_input` holds the 784 pixels the model read and `probabilities` holds all 94 characters in ASCII order (both shortened here):
 
 ```json
 {
@@ -210,7 +219,9 @@ The `/predict` endpoint returns JSON:
       "label": "A",
       "confidence": 0.92
     }
-  ]
+  ],
+  "model_input": [0, 0, 12],
+  "probabilities": [0.0, 0.00001]
 }
 ```
 
@@ -218,19 +229,16 @@ The `/predict` endpoint returns JSON:
 
 ## Frontend Features
 
-The project includes a single-page frontend built with HTML, CSS, and JavaScript.
+A single page in plain HTML, CSS and JavaScript, with no build step.
 
-Features:
+- Draw with a mouse or finger, upload or drop a photo, or press any character key
+- The answer in large type, naming both characters when the model is unsure
+- The top 3 guesses with their confidence
+- The exact 28 × 28 input the model received, drawn as dots
+- All 94 characters, each with a dot sized by its probability
+- Works with a keyboard and respects reduced motion
 
-- Upload an image
-- Draw a character using canvas
-- Preview the input
-- Show predicted label
-- Show confidence score
-- Show top 3 predictions
-- Show low-confidence warning
-
-The drawing feature is added as a bonus. The model was trained on typographic font-based characters, so uploaded printed characters usually perform better than hand-drawn input.
+The model learned printed type, so neat drawings work better than handwriting.
 
 ---
 
@@ -241,7 +249,8 @@ typography-character-classifier/
 │
 ├── app/
 │   ├── main.py
-│   └── index.html
+│   ├── index.html
+│   └── static/          # styles, script, fonts
 │
 ├── models/
 │   ├── tmnist_ann_model.keras
@@ -257,12 +266,14 @@ typography-character-classifier/
 │   └── sample_question_mark.png
 │
 ├── screenshots/
-│   ├── 01_home_page.png
-│   ├── 02_upload_prediction.png
-│   ├── 03_draw_prediction.png
-│   └── 04_top3_predictions.png
+│   ├── 01_reads_a_character.jpg
+│   └── 02_unsure.jpg
+│
+├── tests/
+│   └── test_app.py
 │
 ├── requirements.txt
+├── requirements-notebook.txt
 ├── .gitignore
 ├── LICENSE
 └── README.md
@@ -306,6 +317,12 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+To work on the training notebook, install its extra libraries too:
+
+```bash
+pip install -r requirements-notebook.txt
+```
+
 ### 5. Start the FastAPI server
 
 ```bash
@@ -318,6 +335,14 @@ Open this URL in your browser:
 
 ```text
 http://127.0.0.1:8000
+```
+
+---
+
+## Run the Tests
+
+```bash
+python -m unittest discover tests
 ```
 
 ---
@@ -382,7 +407,6 @@ Possible improvements:
 - Replace the ANN with a CNN for better image feature extraction
 - Add more handwritten-like samples
 - Add data augmentation
-- Deploy the API online
 - Add Docker support
 - Improve preprocessing for hand-drawn characters
 
@@ -390,4 +414,6 @@ Possible improvements:
 
 ## Author
 
-**Nagy**
+**Youssef Nagy**: [youssefnagy.cc](https://youssefnagy.cc/)
+
+The page uses the Handjet and Alexandria fonts, both under the SIL Open Font License.

@@ -1,10 +1,13 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
-import tensorflow as tf
+import h5py
 import numpy as np
 import io
+import json
 import os
+import zipfile
 
 
 app = FastAPI(title="TMNIST Character Classifier")
@@ -18,6 +21,9 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(BASE_DIR, "models", "tmnist_ann_model.keras")
 CLASSES_PATH = os.path.join(BASE_DIR, "models", "label_classes.npy")
 INDEX_PATH = os.path.join(BASE_DIR, "app", "index.html")
+STATIC_PATH = os.path.join(BASE_DIR, "app", "static")
+
+app.mount("/static", StaticFiles(directory=STATIC_PATH), name="static")
 
 
 # =========================
@@ -29,8 +35,51 @@ if not os.path.exists(MODEL_PATH):
 if not os.path.exists(CLASSES_PATH):
     raise FileNotFoundError(f"Classes file not found: {CLASSES_PATH}")
 
-model = tf.keras.models.load_model(MODEL_PATH)
+
+def load_dense_layers(path: str) -> list:
+    """
+    Read the Dense layers of the saved Keras model as (kernel, bias, activation).
+    The network is small enough to run with NumPy, so TensorFlow is only needed for training.
+    """
+    with zipfile.ZipFile(path) as archive:
+        config = json.loads(archive.read("config.json"))["config"]
+        weights = io.BytesIO(archive.read("model.weights.h5"))
+
+    layers = []
+    with h5py.File(weights, "r") as file:
+        for layer in config["layers"]:
+            kind = layer["class_name"]
+            if kind == "Dense":
+                name, activation = layer["config"]["name"], layer["config"]["activation"]
+                if activation not in ("relu", "softmax"):
+                    raise ValueError(f"Unsupported activation: {activation}")
+                variables = file[f"layers/{name}/vars"]
+                layers.append((variables["0"][()], variables["1"][()], activation))
+            elif kind not in ("InputLayer", "Dropout"):  # these do nothing at prediction time
+                raise ValueError(f"Unsupported layer: {kind}")
+    return layers
+
+
+dense_layers = load_dense_layers(MODEL_PATH)
 classes = np.load(CLASSES_PATH, allow_pickle=True)
+
+
+def predict_probabilities(x: np.ndarray) -> np.ndarray:
+    for kernel, bias, activation in dense_layers:
+        x = x @ kernel + bias
+        if activation == "relu":
+            x = np.maximum(x, 0)
+        else:
+            x = np.exp(x - x.max(axis=1, keepdims=True))
+            x = x / x.sum(axis=1, keepdims=True)
+    return x
+
+
+# =========================
+# Upload limits
+# =========================
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_PIXELS = 50_000_000
 
 
 # Pillow compatibility for resize
@@ -49,15 +98,37 @@ def open_image_from_bytes(image_bytes: bytes) -> Image.Image:
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid image file.")
 
-    # Handle transparency by pasting on white background
-    if image.mode in ("RGBA", "LA"):
-        background = Image.new("RGBA", image.size, (255, 255, 255, 255))
-        background.paste(image, mask=image.split()[-1])
-        image = background.convert("RGB")
-    else:
-        image = image.convert("RGB")
+    # Check dimensions before decoding: a tiny file can expand to a huge image
+    if image.width * image.height > MAX_IMAGE_PIXELS:
+        raise HTTPException(status_code=413, detail="Image dimensions are too large.")
 
-    return image
+    # Image.open only reads the header, so damaged pixel data fails here
+    try:
+        # Phone cameras store the rotation as metadata instead of rotating pixels
+        image = ImageOps.exif_transpose(image)
+
+        # Handle transparency by pasting on white background
+        if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+            image = image.convert("RGBA")
+            background = Image.new("RGBA", image.size, (255, 255, 255, 255))
+            background.paste(image, mask=image.getchannel("A"))
+            image = background
+
+        return image.convert("RGB")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Image file is damaged or incomplete.")
+
+
+# =========================
+# Helper: match TMNIST centering
+# =========================
+def centered_offset(weights: np.ndarray) -> int:
+    """
+    Offset that puts the center of mass of a glyph at pixel 14 of 28,
+    limited so the glyph is never cut by the canvas edge.
+    """
+    center = (weights * np.arange(len(weights))).sum() / weights.sum()
+    return min(max(int(round(14 - center)), 0), 28 - len(weights))
 
 
 # =========================
@@ -73,7 +144,7 @@ def preprocess_image(image_bytes: bytes) -> np.ndarray:
     5) threshold to binary
     6) crop around the character
     7) resize while keeping aspect ratio
-    8) center in a 28x28 black canvas
+    8) center by mass in a 28x28 black canvas, like the training images
     9) normalize and flatten
     """
 
@@ -102,15 +173,7 @@ def preprocess_image(image_bytes: bytes) -> np.ndarray:
     if bbox is None:
         raise HTTPException(status_code=400, detail="No visible character found in image.")
 
-    # Add a small padding around character before crop
-    left, top, right, bottom = bbox
-    pad = 4
-    left = max(0, left - pad)
-    top = max(0, top - pad)
-    right = min(image.width, right + pad)
-    bottom = min(image.height, bottom + pad)
-
-    image = image.crop((left, top, right, bottom))
+    image = image.crop(bbox)
 
     # Resize so the longest side becomes 20 pixels
     w, h = image.size
@@ -125,8 +188,12 @@ def preprocess_image(image_bytes: bytes) -> np.ndarray:
 
     # Create 28x28 black canvas and center character
     canvas = Image.new("L", (28, 28), color=0)
-    x_offset = (28 - new_w) // 2
-    y_offset = (28 - new_h) // 2
+    glyph = np.array(image).astype("float32")
+    if not glyph.any():
+        raise HTTPException(status_code=400, detail="No visible character found in image.")
+
+    x_offset = centered_offset(glyph.sum(axis=0))
+    y_offset = centered_offset(glyph.sum(axis=1))
     canvas.paste(image, (x_offset, y_offset))
 
     # Convert to array
@@ -158,14 +225,17 @@ async def predict(file: UploadFile = File(...)):
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Please upload a valid image file.")
 
-    image_bytes = await file.read()
+    image_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
 
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Empty image file.")
 
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Image file is larger than 10 MB.")
+
     processed_image = preprocess_image(image_bytes)
 
-    prediction_probs = model.predict(processed_image, verbose=0)[0]
+    prediction_probs = predict_probabilities(processed_image)[0]
 
     predicted_index = int(np.argmax(prediction_probs))
     predicted_label = str(classes[predicted_index])
@@ -184,5 +254,8 @@ async def predict(file: UploadFile = File(...)):
     return {
         "predicted_label": predicted_label,
         "confidence": confidence,
-        "top_predictions": top_predictions
+        "top_predictions": top_predictions,
+        # Used by the page to draw what the model read and how sure it is of every character
+        "model_input": np.rint(processed_image[0] * 255).astype(int).tolist(),
+        "probabilities": [round(float(p), 5) for p in prediction_probs]
     }

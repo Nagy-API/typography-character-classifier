@@ -1,0 +1,7 @@
+-r requirements.txt
+tensorflow
+pandas
+scikit-learn
+matplotlib
+seaborn
+kaggle

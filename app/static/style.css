@@ -1,0 +1,180 @@
+@font-face {
+  font-family: Dots;
+  src: url("fonts/handjet-dots.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Dots;
+  src: url("fonts/handjet-dots-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Alexandria;
+  src: url("fonts/alexandria.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  --paper: #edeff2;
+  --white: #ffffff;
+  --ink: #0a0a12;
+  --slate: #3f4452;
+  --line: #d2d7e0;
+  --blue: #2438e0;
+  --gutter: clamp(20px, 3.4vw, 56px);
+  --dots: Dots, Alexandria, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html { scrollbar-gutter: stable; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 17px/1.6 Alexandria, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-underline-offset: 4px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+canvas { display: block; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+h1, h2 { font-family: var(--dots); font-weight: 400; text-wrap: balance; }
+
+/* top bar */
+.bar {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 18px var(--gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  font-size: 15px;
+}
+.brand { display: flex; align-items: center; gap: 10px; font: 700 28px/1 var(--dots); }
+.brand i { width: 16px; height: 16px; border-radius: 50%; background: var(--blue); }
+
+/* tool */
+.tool {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+  display: grid;
+  grid-template: "draw say" auto "draw guess" 1fr "field field" auto / auto minmax(0, 1fr);
+  column-gap: clamp(56px, 9vw, 150px);
+}
+.say { grid-area: say; }
+.draw { grid-area: draw; }
+.guess { grid-area: guess; }
+.field { grid-area: field; }
+h1 {
+  font-size: clamp(64px, 8vw, 116px);
+  line-height: 0.82;
+  letter-spacing: -0.015em;
+  min-height: 1.7em;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: flex-end;
+  column-gap: 0.2em;
+  margin-bottom: 0.32em; /* room for the tail of a big g or y */
+}
+h1 .big { font-size: 1.7em; line-height: 0.8; }
+#detail { max-width: 33em; min-height: 1.6em; color: var(--slate); font-size: 18px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 24px;
+  border: 1px solid var(--blue);
+  border-radius: 99px;
+  background: var(--blue);
+  color: var(--white);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.button:hover { background: #1b2cbd; }
+.button.quiet { background: none; border-color: #a9b0bf; color: var(--ink); }
+.button.quiet:hover { border-color: var(--ink); }
+.button input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.button:focus-within { outline: 3px solid var(--blue); outline-offset: 3px; }
+.problem { font-weight: 600; }
+
+.stage { position: relative; width: min(42vw, 53vh, 560px); min-width: 320px; }
+#disc {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--blue);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.stage.over #disc { outline: 6px solid var(--ink); }
+.read { position: absolute; right: -7%; bottom: -5%; width: 30%; text-align: center; pointer-events: none; }
+#read { width: 100%; aspect-ratio: 1; border-radius: 50%; background: var(--white); }
+.read figcaption { position: absolute; left: 0; right: 0; top: 104%; line-height: 1.35; font-size: 13px; color: var(--slate); }
+
+/* top 3 */
+.guess h2, .field h2 { font: 400 15px/1.5 Alexandria, sans-serif; color: var(--slate); }
+.guess { padding-top: 22px; }
+.guess ol { list-style: none; padding: 0; margin-top: 4px; }
+.guess li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 84px; align-items: center; gap: 14px; height: 54px; border-top: 1px solid var(--line); }
+.guess b { font: 700 38px/1 var(--dots); }
+.meter { height: 14px; background: radial-gradient(circle, #c3c9d5 2px, transparent 2.6px) 0 0 / 14px 14px; }
+.meter i { display: block; height: 14px; width: 0; background: radial-gradient(circle, var(--blue) 5.6px, transparent 6.2px) 0 0 / 14px 14px; transition: width 0.45s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* every character, as halftone */
+.field { padding-top: clamp(20px, 3.4vh, 36px); }
+.field h2 { margin-bottom: 6px; }
+#chars { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); }
+#chars button {
+  position: relative;
+  height: clamp(40px, 5.4vh, 52px);
+  border: 0;
+  background: none;
+  font: 700 27px/1 var(--dots);
+}
+#chars button::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px;
+  border-radius: 50%;
+  background: var(--blue);
+  transform: scale(var(--p, 0));
+  transition: transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+#chars button span { position: relative; }
+#chars button.sure { color: var(--white); z-index: 1; }
+#chars button:hover:not(.sure) { color: var(--blue); }
+
+footer { max-width: 1360px; margin: 0 auto; padding: 28px var(--gutter) 32px; font-size: 14px; color: var(--slate); }
+
+@media (max-width: 1000px) {
+  #chars { grid-template-columns: repeat(13, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .tool { grid-template: "say" auto "draw" auto "guess" auto "field" auto / minmax(0, 1fr); }
+  h1 { font-size: clamp(56px, 17vw, 96px); }
+  #detail { font-size: 16px; min-height: 3.2em; } /* keeps the circle still while drawing */
+  .stage { width: 100%; max-width: 420px; min-width: 0; margin: 6px auto 0; }
+  .button { padding: 0 17px; font-size: 14px; }
+  .read { right: 0; }
+  .brand { font-size: 26px; }
+  .guess { padding-top: 28px; }
+  .field { padding-top: 32px; }
+  #chars { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
+  #chars button { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #chars button::before, .meter i { transition: none; }
+}

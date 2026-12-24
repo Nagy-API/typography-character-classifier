@@ -1,6 +1,6 @@
 fastapi
 uvicorn
-tensorflow
+h5py
 numpy
 pillow
 python-multipart

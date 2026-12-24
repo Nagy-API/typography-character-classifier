@@ -1,0 +1,10 @@
+.claude
+.git
+venv
+data
+notebook
+screenshots
+sample_inputs
+tests
+__pycache__
+requirements-notebook.txt
