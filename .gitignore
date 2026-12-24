@@ -25,3 +25,6 @@ Thumbs.db
 
 # IDE settings (optional)
 .vscode/
+
+.vercel
+.env*
