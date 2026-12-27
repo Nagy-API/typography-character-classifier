@@ -116,6 +116,13 @@ class PageFiles(unittest.TestCase):
         self.assertEqual([str(path) for path in wanted if not path.is_file()], [])
 
 
+    def test_page_stacks_under_the_same_condition_in_styles_and_script(self):
+        app_dir = Path(main.__file__).parent / "static"
+        script = (app_dir / "app.js").read_text(encoding="utf-8")
+        condition = re.search(r'const stacked = matchMedia\("([^"]+)"\)', script).group(1)
+        self.assertIn(f"@media {condition} {{", (app_dir / "style.css").read_text(encoding="utf-8"))
+
+
 class ImageFormats(unittest.TestCase):
     def setUp(self):
         self.letter_a = Image.open(SAMPLES / "sample_A.png").convert("L")

@@ -38,7 +38,27 @@ function edt(grid) {
   for (let y = 0; y < M; y++) line(y * M, 1);
 }
 
-function makeShape(draw) {
+// Heavy enough to drop frames on a phone, so it pauses at every `yield`: `atOnce` ignores
+// the pauses, `inPieces` lets the page draw in between.
+function atOnce(work) {
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+
+async function inPieces(work) {
+  for (;;) {
+    const until = performance.now() + 4;
+    do {
+      const { done, value } = work.next();
+      if (done) return value;
+    } while (performance.now() < until);
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+}
+
+function* makeShape(draw) {
   padCtx.clearRect(0, 0, M, M);
   padCtx.fillStyle = "#000";
   draw(padCtx);
@@ -49,18 +69,24 @@ function makeShape(draw) {
     outer[i] = a === 1 ? 0 : a === 0 ? 1e20 : Math.max(0, 0.5 - a) ** 2;
     inner[i] = a === 1 ? 1e20 : a === 0 ? 0 : Math.max(0, a - 0.5) ** 2;
   }
+  yield;
   edt(outer);
+  yield;
   edt(inner);
-  const edge = new Float64Array(N * N), inside = [];
+  yield;
+  const edge = new Float64Array(N * N), cells = [];
   for (let i = 0; i < N * N; i++) {
     const x = i % N, y = (i - x) / N, k = (y * M + x) * 2;
     for (const j of [k, k + 1, k + M, k + M + 1]) edge[i] += (Math.sqrt(inner[j]) - Math.sqrt(outer[j])) / M / 4;
-    if (edge[i] > 0 && x && x < N - 1 && y && y < N - 1) inside.push(i);
+    if (edge[i] > 0 && x && x < N - 1 && y && y < N - 1) cells.push(i);
   }
+  const inside = Int32Array.from(cells);
   // Inflate it like a balloon: solve for a membrane pushed up evenly from below
   const height = new Float64Array(N * N);
-  for (let pass = 0; pass < 110; pass++)
+  for (let pass = 0; pass < 110; pass++) {
+    if (pass % 10 === 0) yield;
     for (const i of inside) height[i] += 1.9 * ((height[i - 1] + height[i + 1] + height[i - N] + height[i + N] + 1) / 4 - height[i]);
+  }
   // Soften the corners a little, it is made of liquid
   for (const stride of [1, N, 1, N]) {
     const copy = edge.slice();
@@ -80,7 +106,7 @@ const depth = (field, u, v) => {
 };
 
 function dropShape() {
-  const field = makeShape((c) => {
+  const field = atOnce(makeShape((c) => {
     c.scale(M, M);
     c.beginPath();
     c.moveTo(0.585, 0.045);
@@ -90,7 +116,7 @@ function dropShape() {
     c.bezierCurveTo(0.13, 0.31, 0.45, 0.28, 0.585, 0.045);
     c.fill();
     c.setTransform(1, 0, 0, 1, 0, 0);
-  });
+  }));
   return { field, eyes: [0.395, 0.605, 0.46, 0.062], mouth: 1 };
 }
 
@@ -101,23 +127,25 @@ function fontSize(character) {
 }
 
 const known = new Map();
-function letterShape(character, size) {
+function* letterShape(character, size) {
   const key = character + size.toFixed(3);
   if (known.has(key)) return known.get(key);
-  const field = makeShape((c) => {
+  const field = yield* makeShape((c) => {
     c.font = `${size * M}px ${FACE}, sans-serif`;
     const m = c.measureText(character);
     c.fillText(character, (M - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2, FLOOR * M);
   });
   // The eyes go where the stroke has room for both, as high as possible
   let best = [0.45, 0.55, 0.5, 0.034], score = -9;
-  for (const gap of [0.13, 0.1, 0.075])
+  for (const gap of [0.13, 0.1, 0.075]) {
+    yield;
     for (let v = 0.06; v < 0.95; v += 0.015)
       for (let u = 0.08; u < 0.92; u += 0.015) {
         const room = Math.min(depth(field, u - gap / 2, v), depth(field, u + gap / 2, v));
         const s = Math.min(room, 0.075) - v * 0.06 + gap * 0.15;
         if (room > 0.012 && s > score) [score, best] = [s, [u - gap / 2, u + gap / 2, v, Math.min(gap * 0.47, Math.max(0.032, room))]];
       }
+  }
   const shape = { field, eyes: best, mouth: 0 };
   known.set(key, shape);
   return shape;
@@ -268,7 +296,13 @@ export function spring(x, stiffness, damping) {
   };
 }
 
-export function createCreature(canvas, calm) {
+// Both guesses are drawn at the same size, so the body does not jump when it moves between them
+const sharedSize = (character, partner) => Math.min(fontSize(character), fontSize(partner));
+
+// Above this the body looks the same and only costs the graphics chip more
+const MAX_PIXELS = 1600;
+
+export function createCreature(canvas, shadow, calm) {
   const paint = painter(canvas);
   const drop = dropShape();
   const current = new Float32Array(drop.field);
@@ -313,13 +347,20 @@ export function createCreature(canvas, calm) {
     get morphing() { return morph.x < 0.5; },
     resize(next) {
       box = next;
-      const pixels = Math.round(next.size * Math.min(devicePixelRatio || 1, 2));
+      const pixels = Math.min(MAX_PIXELS, Math.round(next.size * Math.min(devicePixelRatio || 1, 2)));
       if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
-      Object.assign(canvas.style, { left: `${next.x}px`, top: `${next.y}px`, width: `${next.size}px`, height: `${next.size}px` });
+      // Moved with a transform: changing left and top counts as the page jumping around
+      Object.assign(canvas.style, { transform: `translate(${next.x}px, ${next.y}px)`, width: `${next.size}px`, height: `${next.size}px` });
+      Object.assign(shadow.style, { width: `${next.size * 0.76}px`, height: `${next.size * 0.09}px` });
     },
     drop() { become(drop); },
     letter(character, partner = character) {
-      become(letterShape(character, Math.min(fontSize(character), fontSize(partner))));
+      become(atOnce(letterShape(character, sharedSize(character, partner))));
+    },
+    // Works the shapes out ahead of time, so turning into one does not stop the animation
+    async prepare(character, partner = character) {
+      const size = sharedSize(character, partner);
+      for (const each of new Set([character, partner])) await inPieces(letterShape(each, size));
     },
     open(amount) { mouth.to = amount; },
     belly(values) {
@@ -367,13 +408,8 @@ export function createCreature(canvas, calm) {
       blink -= dt;
       if (blink < -0.13) blink = 1.6 + Math.random() * 3.4;
       paint.paint({ squash: [1 / Math.sqrt(stretch.x), stretch.x], time: calm.matches ? 0 : time, wobble, full: Math.max(0, full.x) });
-    },
-    shadow(ctx) {
-      const [x, y] = place(0.5, FLOOR);
-      ctx.fillStyle = "#08362f";
-      ctx.beginPath();
-      ctx.ellipse(x, y, box.size * (0.33 / stretch.x + 0.05), box.size * 0.045, 0, 0, 7);
-      ctx.fill();
+      const wide = (0.33 / stretch.x + 0.05) / 0.38;
+      shadow.style.transform = `translate(${box.x + box.size * 0.12}px, ${box.y + box.size * (FLOOR - 0.045)}px) scaleX(${wide.toFixed(4)})`;
     },
     face(ctx) {
       const size = box.size;

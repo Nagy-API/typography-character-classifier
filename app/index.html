@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Gulp eats characters and tells you which one it was</title>
     <meta
       name="description"
@@ -14,12 +14,15 @@
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M60 2C57 26 94 34 94 60 94 82 74 96 50 96S6 82 6 60C6 34 45 30 60 2z' fill='%23ff6b1a'/><circle cx='36' cy='56' r='10' fill='white'/><circle cx='64' cy='56' r='10' fill='white'/><circle cx='37' cy='57' r='5' fill='%232a0a04'/><circle cx='65' cy='57' r='5' fill='%232a0a04'/></svg>"
     />
     <link rel="preload" href="/static/fonts/chango.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="modulepreload" href="/static/creature.js" />
+    <link rel="modulepreload" href="/static/pile.js" />
     <link rel="stylesheet" href="/static/style.css" />
     <script type="module" src="/static/app.js"></script>
   </head>
 
   <body>
     <main>
+      <div id="shadow" aria-hidden="true"></div>
       <canvas id="ground" aria-hidden="true"></canvas>
       <canvas id="body" aria-hidden="true"></canvas>
       <canvas id="stage" role="img" aria-label="Gulp, an orange ink drop, above a heap of characters. Draw a character anywhere, or press its key."></canvas>

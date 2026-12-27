@@ -1,4 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
@@ -156,12 +157,9 @@ def preprocess_image(image_bytes: bytes) -> np.ndarray:
     # Improve contrast
     image = ImageOps.autocontrast(image)
 
-    # Convert to numpy for analysis
-    arr = np.array(image).astype("float32")
-
     # If image is mostly bright => probably white background + dark character
     # invert it to black background + white character
-    if arr.mean() > 127:
+    if np.asarray(image).mean() > 127:
         image = ImageOps.invert(image)
 
     # Binary threshold
@@ -208,11 +206,19 @@ def preprocess_image(image_bytes: bytes) -> np.ndarray:
 # =========================
 # Routes
 # =========================
+# Browsers always ask for the newest page. Vercel keeps a copy near the visitor until the
+# next deployment, so the page opens without waiting for a sleeping server.
+PAGE_HEADERS = {
+    "Cache-Control": "public, max-age=0, must-revalidate",
+    "Vercel-CDN-Cache-Control": "max-age=86400",
+}
+
+
 @app.get("/")
 def home():
     if not os.path.exists(INDEX_PATH):
         raise HTTPException(status_code=404, detail="index.html not found.")
-    return FileResponse(INDEX_PATH)
+    return FileResponse(INDEX_PATH, headers=PAGE_HEADERS)
 
 
 @app.get("/health")
@@ -233,7 +239,8 @@ async def predict(file: UploadFile = File(...)):
     if len(image_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Image file is larger than 10 MB.")
 
-    processed_image = preprocess_image(image_bytes)
+    # In a thread, so one large photo does not hold up everyone else's
+    processed_image = await run_in_threadpool(preprocess_image, image_bytes)
 
     prediction_probs = predict_probabilities(processed_image)[0]
 
