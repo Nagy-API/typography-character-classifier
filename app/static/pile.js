@@ -3,23 +3,34 @@
 const TONES = ["#e6fff3", "#b4ecd6", "#7ed3b8", "#e6fff3"];
 
 export function createPile(items) {
-  let width = 1, height = 1, awake = 0;
+  let width = 1, height = 1;
+  let awake = 0; // seconds left before the heap goes to sleep
+  let since = 0; // seconds since somebody last touched it
+  let stale = true; // something changed, so the heap has to be drawn again
   const bodies = [];
 
-  function sprite(body) {
-    const scale = Math.min(devicePixelRatio || 1, 2);
-    const side = Math.ceil(body.r * 3.4 * scale);
-    const canvas = Object.assign(document.createElement("canvas"), { width: side, height: side });
+  // All characters live in one picture: drawing 94 small pictures is much slower
+  const sheet = document.createElement("canvas");
+  const columns = Math.ceil(Math.sqrt(items.length));
+  let sheetRadius = 0, sheetScale = 0, cell = 0;
+
+  function print(body, canvas, left, top, side, scale) {
     const ctx = canvas.getContext("2d");
     ctx.font = `${body.r * 1.95 * scale}px "${body.face}", serif`;
     ctx.fillStyle = body.tone;
     const m = ctx.measureText(body.character);
     ctx.fillText(
       body.character,
-      (side - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2,
-      (side + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
+      left + (side - m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / 2,
+      top + (side + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
     );
-    body.sprite = canvas;
+    body.sprite = { image: canvas, left, top, width: side, height: side };
+  }
+
+  function printInSheet(body) {
+    const i = bodies.indexOf(body), side = Math.ceil(body.r * 3.4 * sheetScale);
+    print(body, sheet, (i % columns) * cell, Math.floor(i / columns) * cell, side, sheetScale);
+    stale = true;
   }
 
   function rain(body) {
@@ -27,11 +38,10 @@ export function createPile(items) {
       x: body.r + Math.random() * (width - body.r * 2), y: -body.r - Math.random() * height * 0.9,
       vx: (Math.random() - 0.5) * 200, vy: 0, angle: Math.random() * 6, spin: 0, away: false, held: false,
     });
-    awake = 2;
+    wake(2);
   }
 
   function step(dt) {
-    let fastest = 0;
     const live = bodies.filter((body) => !body.away);
     for (const b of live) {
       if (b.held) {
@@ -78,15 +88,30 @@ export function createPile(items) {
         }
       }
     }
+    // Characters packed together push each other forever. Speeds never reach zero, so what
+    // counts is whether anything went somewhere, and the longer it takes the thicker the air
+    since += dt;
+    const drag = since > 2.5 ? Math.exp(-dt * Math.min(12, (since - 2.5) * 4)) : 1;
+    let busy = false;
     for (const b of live) {
-      b.spin *= 0.985;
-      b.vx *= 0.998;
-      fastest = Math.max(fastest, Math.hypot(b.vx, b.vy), b.held ? 999 : 0, b.y < 0 ? 999 : 0);
+      b.spin *= 0.985 * drag;
+      b.vx *= 0.998 * drag;
+      if (b.held || b.y < 0 || Math.hypot(b.x - b.wasX, b.y - b.wasY) > 2) {
+        busy = true;
+        b.wasX = b.x;
+        b.wasY = b.y;
+      }
     }
-    awake = fastest > 28 ? 0.7 : awake - dt;
+    awake = busy ? 0.5 : awake - dt;
   }
 
-  for (const item of items) bodies.push({ ...item, tone: TONES[bodies.length % TONES.length], r: 20, away: true });
+  function wake(time = 1) {
+    awake = Math.max(awake, time);
+    since = 0;
+    stale = true;
+  }
+
+  for (const item of items) bodies.push({ ...item, tone: TONES[bodies.length % TONES.length], r: 20, away: true, ready: false, wasX: 0, wasY: 0 });
 
   return {
     bodies,
@@ -94,34 +119,56 @@ export function createPile(items) {
       const [oldWidth, oldHeight] = [width, height];
       width = w;
       height = h;
-      const r = Math.max(15, Math.min(30, Math.sqrt((w * h * 0.165) / bodies.length) * 0.52));
+      const r = Math.max(h < 480 ? 11 : 15, Math.min(44, Math.sqrt((w * h * 0.165) / bodies.length) * 0.52));
       for (const body of bodies) {
         body.r = r * (0.92 + ((body.character.charCodeAt(0) * 7) % 10) / 50);
-        sprite(body);
         if (oldWidth > 1) (body.x *= w / oldWidth), (body.y += h - oldHeight);
       }
-      awake = 1;
+      // While a window is being resized, the old picture is stretched until it would show
+      const scale = Math.min(devicePixelRatio || 1, 2);
+      if (scale !== sheetScale || Math.abs(r / sheetRadius - 1) > 0.08) {
+        [sheetRadius, sheetScale, cell] = [r, scale, Math.ceil(r * 1.1 * 3.4 * scale) + 1];
+        Object.assign(sheet, { width: cell * columns, height: cell * Math.ceil(bodies.length / columns) });
+        for (const body of bodies) if (body.ready) printInSheet(body);
+      }
+      wake();
     },
-    pour(still) {
-      bodies.forEach(rain);
-      if (still) for (let i = 0; i < 500; i++) step(1 / 60);
+    // Characters fall as soon as their font is here
+    pour(face) {
+      for (const body of bodies) {
+        if (body.face !== face || body.ready) continue;
+        body.ready = true;
+        printInSheet(body);
+        rain(body);
+      }
+    },
+    settle() {
+      for (let i = 0; i < 500; i++) step(1 / 60);
     },
     rain,
     // A character that is not in the heap comes from the sky
     order(character, face) {
       const body = { character, face, tone: TONES[0], r: bodies[0].r, x: width * 0.3, y: -30, angle: 0 };
-      sprite(body);
+      const scale = Math.min(devicePixelRatio || 1, 2), side = Math.ceil(body.r * 3.4 * scale);
+      print(body, Object.assign(document.createElement("canvas"), { width: side, height: side }), 0, 0, side, scale);
       return body;
     },
-    wake() { awake = 1; },
+    wake,
     at(x, y) {
-      return bodies.filter((b) => !b.away && Math.hypot(b.x - x, b.y - y) < b.r + 5)
+      return bodies.filter((b) => !b.away && Math.hypot(b.x - x, b.y - y) < Math.max(b.r + 5, 20))
         .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
     },
     update(dt) {
       if (awake <= 0) return;
       step(dt / 2);
       step(dt / 2);
+      stale = true;
+    },
+    // True once after every change. A heap at rest is not worth drawing again
+    get changed() {
+      const was = stale;
+      stale = false;
+      return was;
     },
     draw(ctx, held) {
       for (const b of bodies) {
@@ -129,7 +176,8 @@ export function createPile(items) {
         ctx.save();
         ctx.translate(b.x, b.y);
         ctx.rotate(b.angle);
-        ctx.drawImage(b.sprite, -b.r * 1.7, -b.r * 1.7, b.r * 3.4, b.r * 3.4);
+        const { image, left, top, width: w, height: h } = b.sprite;
+        ctx.drawImage(image, left, top, w, h, -b.r * 1.7, -b.r * 1.7, b.r * 3.4, b.r * 3.4);
         ctx.restore();
       }
     },

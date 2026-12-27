@@ -14,26 +14,34 @@ const FACES = [
 const stage = $("stage");
 const front = stage.getContext("2d");
 const back = $("ground").getContext("2d");
-const creature = createCreature($("body"), calm);
+const creature = createCreature($("body"), $("shadow"), calm);
 
-const small = () => innerWidth < 820;
+// Same condition as in style.css: the text sits above Gulp instead of beside it
+const stacked = matchMedia("(max-aspect-ratio: 1/1), (max-width: 519px)");
+// By area, so turning a phone sideways does not make it a desktop
+const small = () => innerWidth * innerHeight < 450_000;
 const all = Array.from({ length: 94 }, (_, i) => ({ character: String.fromCharCode(33 + i), face: FACES[i % FACES.length] }));
 // A phone has no room for all 94, so it gets letters and numbers. Drawing still covers the rest.
 const pile = createPile(small() ? all.filter(({ character }) => /[A-Z0-9a-h?&]/.test(character)) : all);
 
+// Answers take their shape from this font
+const bodyFont = document.fonts.load('40px "Chango"', "Aa").catch(() => {});
+
 // ---------- layout ----------
 
-let floor = 0;
+const MAX_PIXELS = 8_300_000; // a full 4K canvas. Two of them on a 5K screen would eat memory for nothing
+let w = 1, h = 1;
+let resized = false;
 function resize() {
-  const scale = Math.min(devicePixelRatio || 1, 2);
-  const [w, h] = [stage.clientWidth, stage.clientHeight];
+  [w, h] = [stage.clientWidth, stage.clientHeight];
+  const scale = Math.min(devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / (w * h)));
   for (const ctx of [front, back]) {
     Object.assign(ctx.canvas, { width: Math.round(w * scale), height: Math.round(h * scale) });
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
   }
-  floor = h * (small() ? 0.79 : 0.8);
-  const size = small() ? Math.min(w * 0.98, h * 0.5) : Math.min(w * 0.52, h * 0.86);
-  creature.resize({ size, x: (small() ? w * 0.5 : w * 0.68) - size / 2, y: floor - size * 0.76 });
+  const floor = h * (stacked.matches ? 0.79 : 0.8);
+  const size = stacked.matches ? Math.min(w * 0.98, h * 0.5) : Math.min(w * 0.52, h * 0.86);
+  creature.resize({ size, x: (stacked.matches ? w * 0.5 : w * 0.68) - size / 2, y: floor - size * 0.76 });
   pile.resize(w, h);
 }
 
@@ -54,6 +62,8 @@ function splash(count, force) {
     });
   }
 }
+
+const whole = (image) => ({ image, left: 0, top: 0, width: image.width, height: image.height });
 
 function fly(sprite, { x, y, width, height, angle = 0 }) {
   if (calm.matches) return Promise.resolve();
@@ -83,7 +93,7 @@ function reset() {
 async function feed(picture, flight, truth) {
   const mine = reset();
   creature.open(1);
-  const answer = picture.then(ask).then((result) => ({ result }), (error) => ({ error }));
+  const answer = Promise.all([picture.then(ask), bodyFont]).then(([result]) => result).then((result) => ({ result }), (error) => ({ error }));
   await flight();
   if (mine !== turn) return;
   creature.open(0);
@@ -100,8 +110,12 @@ async function feed(picture, flight, truth) {
     return;
   }
   creature.belly(result.model_input);
-  // Long enough to see what the model sees
-  await wait(calm.matches ? 0 : Math.max(750, 1250 - (performance.now() - swallowed)));
+  const [first, second] = result.top_predictions;
+  await Promise.all([
+    creature.prepare(first.label, isTorn(second) ? second.label : undefined),
+    // Long enough to see what the model sees
+    wait(calm.matches ? 0 : Math.max(750, 1250 - (performance.now() - swallowed))),
+  ]);
   if (mine !== turn) return;
   creature.chew(false);
   creature.belly(null);
@@ -120,9 +134,11 @@ async function ask(file) {
 
 const percent = (p) => (p < 0.01 ? "under 1%" : `${Math.min(99, Math.floor(p * 100))}%`);
 
+const isTorn = (second) => second.confidence > 0.2;
+
 function answerWith(top, truth) {
   const [first, second] = top;
-  const torn = second.confidence > 0.2;
+  const torn = isTorn(second);
   creature.letter(first.label, torn ? second.label : undefined);
   splash(16, 420);
   if (torn) {
@@ -232,38 +248,42 @@ function eatDrawing() {
   ctx.strokeStyle = INK;
   trace(ctx, edge, left - edge, top - edge);
   strokes = [];
-  feed(picture, () => fly(sprite, { x: left + w / 2, y: top + h / 2, width: sprite.width, height: sprite.height }));
+  feed(picture, () => fly(whole(sprite), { x: left + w / 2, y: top + h / 2, width: sprite.width, height: sprite.height }));
 }
 
 // ---------- food: a photo ----------
 
-// Hosts such as Vercel reject request bodies over 4.5 MB, and phone photos are often larger
-async function shrinkLargeFile(file) {
-  if (file.size <= 4 * 1024 * 1024) return file;
+// Phone photos are often 12 megapixels. The model reads 28 by 28, and hosts such as Vercel
+// reject request bodies over 4.5 MB, so a smaller copy is sent
+async function preparePhoto(file) {
   const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return file;
+  if (!bitmap) return { file };
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1 && file.size <= 4 * 1024 * 1024) return { file, image: bitmap };
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
-  return new File([blob], "photo.jpg", { type: "image/jpeg" });
+  return { file: new File([blob], "photo.jpg", { type: "image/jpeg" }), image: canvas };
 }
 
-async function eatPhoto(file, x = innerWidth * 0.25, y = innerHeight * 0.6) {
+async function eatPhoto(file, x = w * 0.25, y = h * 0.6) {
   if (!file) return;
+  touched = true;
   if (!file.type.startsWith("image/")) {
     reset();
     say("Not food.", "That file is not an image. Give me a PNG or JPG.");
     return;
   }
-  const picture = await createImageBitmap(file).catch(() => null);
-  const fit = picture ? Math.min(260 / picture.width, 260 / picture.height) : 1;
-  feed(shrinkLargeFile(file), () => (picture ? fly(picture, { x, y, width: picture.width * fit, height: picture.height * fit }) : Promise.resolve()));
+  const photo = await preparePhoto(file), { image } = photo;
+  const fit = image ? Math.min(260 / image.width, 260 / image.height, (Math.min(w, h) * 0.6) / Math.max(image.width, image.height)) : 1;
+  feed(Promise.resolve(photo.file), () => (image ? fly(whole(image), { x, y, width: image.width * fit, height: image.height * fit }) : Promise.resolve()));
 }
 $("file").addEventListener("change", (event) => {
   eatPhoto(event.target.files[0]);
@@ -372,7 +392,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(1 / 30, (now - before) / 1000 || 0.016);
   before = now;
-  const [w, h] = [stage.clientWidth, stage.clientHeight];
+  // Resizing empties the canvases, so it happens right before they are drawn again
+  if (resized) {
+    resized = false;
+    resize();
+  }
 
   pile.update(dt);
   for (const body of pile.bodies) {
@@ -401,9 +425,10 @@ function frame(now) {
   else if (look) creature.look(look);
   creature.update(dt);
 
-  back.clearRect(0, 0, w, h);
-  creature.shadow(back);
-  pile.draw(back, false);
+  if (pile.changed) {
+    back.clearRect(0, 0, w, h);
+    pile.draw(back, false);
+  }
 
   front.clearRect(0, 0, w, h);
   creature.face(front);
@@ -433,7 +458,8 @@ function frame(now) {
     front.translate(flyer.nowX, flyer.nowY);
     front.rotate(flyer.angle * (1 - go));
     front.scale(shrink * fit, shrink * fit);
-    front.drawImage(flyer.sprite, -flyer.width / 2, -flyer.height / 2, flyer.width, flyer.height);
+    const { image, left, top, width, height } = flyer.sprite;
+    front.drawImage(image, left, top, width, height, -flyer.width / 2, -flyer.height / 2, flyer.width, flyer.height);
     front.restore();
     if (t === 1) {
       const { done } = flyer;
@@ -444,11 +470,22 @@ function frame(now) {
   pile.draw(front, true);
 }
 
-await Promise.all(FACES.map((face) => document.fonts.load(`40px "${face}"`, "Aa").catch(() => {})));
 resize();
-new ResizeObserver(resize).observe(stage);
-pile.pour(calm.matches);
+new ResizeObserver(() => (resized = true)).observe(stage);
 requestAnimationFrame(frame);
+
+// The page itself comes from a cache, so this wakes the server up before the first meal
+fetch("/health").catch(() => {});
+
+// Gulp is on screen already. The heap fills up while the fonts arrive
+await Promise.all(FACES.map(async (face) => {
+  await document.fonts.load(`40px "${face}"`, "Aa").catch(() => {});
+  if (!calm.matches) pile.pour(face);
+}));
+if (calm.matches) {
+  FACES.forEach((face) => pile.pour(face));
+  pile.settle();
+}
 
 // If nobody touches anything, it helps itself once, which shows what to do
 if (!calm.matches) {

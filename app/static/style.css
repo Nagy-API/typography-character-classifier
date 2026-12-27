@@ -17,78 +17,99 @@
   --mint: #e6fff3;
   --haze: #a8dcc9;
   --ink: #ff6b1a;
-  --gutter: clamp(20px, 4vw, 64px);
+  /* never under a notch, whichever side it is on */
+  --gutter: max(clamp(20px, 4vw, 64px), env(safe-area-inset-left), env(safe-area-inset-right));
+  --top: env(safe-area-inset-top, 0px);
 }
 
 * { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; }
+html, body { height: 100%; overscroll-behavior: none; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--room);
   color: var(--mint);
-  font: 400 18px/1.5 "Familjen Grotesk", system-ui, sans-serif;
+  font: 400 clamp(18px, 1.1vw, 26px)/1.5 "Familjen Grotesk", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 a { color: inherit; text-underline-offset: 4px; }
 :focus-visible { outline: 3px solid var(--mint); outline-offset: 4px; }
 
-main { position: relative; height: 100dvh; min-height: 480px; overflow: hidden; background: linear-gradient(var(--room) 73%, var(--ground) 73%); }
-canvas { position: absolute; display: block; }
+main { position: relative; height: 100dvh; min-height: 280px; overflow: hidden; background: linear-gradient(var(--room) 73%, var(--ground) 73%); }
+canvas, #shadow { position: absolute; display: block; }
+#body, #shadow { left: 0; top: 0; transform-origin: 0 0; will-change: transform; pointer-events: none; }
+#shadow { border-radius: 50%; background: #08362f; transform-origin: 50% 50%; }
 #ground, #stage { inset: 0; width: 100%; height: 100%; }
 #stage { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 
-header { position: absolute; inset: 0 0 auto; padding: 22px var(--gutter); display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+header { position: absolute; inset: 0 0 auto; padding: calc(22px + var(--top)) var(--gutter) 0; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
 header a { pointer-events: auto; }
-.name { font: 400 26px/1 Chango, sans-serif; color: var(--ink); }
+.name { font: 400 1.45em/1 Chango, sans-serif; color: var(--ink); }
 
 /* what it says */
-.talk { position: absolute; left: var(--gutter); top: 17%; width: min(39vw, 520px); pointer-events: none; }
-h1 { font: 400 clamp(42px, 4.9vw, 78px)/1.02 Chango, sans-serif; text-wrap: balance; overflow-wrap: anywhere; }
+.talk { position: absolute; left: var(--gutter); top: 17%; width: min(39vw, 29em); pointer-events: none; }
+h1 { font: 400 clamp(42px, min(4.9vw, 9.5vh), 124px)/1.02 Chango, sans-serif; text-wrap: balance; overflow-wrap: anywhere; }
 #detail { margin-top: 16px; max-width: 25em; color: var(--haze); text-wrap: pretty; }
 .button {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  min-height: 50px;
+  min-height: 2.8em;
   margin-top: 26px;
-  padding: 0 24px;
-  border-radius: 25px 25px 25px 8px;
+  padding: 0 1.35em;
+  border-radius: 1.4em 1.4em 1.4em 8px;
   background: var(--ink);
   color: #2a0a04;
   font-weight: 700;
   cursor: pointer;
   transition: border-radius 0.25s;
 }
-.button:hover { border-radius: 25px 8px 25px 25px; }
+.button:hover { border-radius: 1.4em 8px 1.4em 1.4em; }
 .button input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .button:has(:focus-visible) { outline: 3px solid var(--mint); outline-offset: 4px; }
 
-#guesses { list-style: none; padding: 0; margin-top: 20px; max-width: 340px; }
+#guesses { list-style: none; padding: 0; margin-top: 20px; max-width: 19em; }
 #guesses[hidden] { display: none; }
-#guesses li { display: grid; grid-template-columns: 42px minmax(0, 1fr) 76px; gap: 12px; align-items: center; height: 40px; }
-#guesses b { font: 400 25px/1 Chango, sans-serif; }
+#guesses li { display: grid; grid-template-columns: 2.35em minmax(0, 1fr) 4.25em; gap: 12px; align-items: center; height: 2.2em; }
+#guesses b { font: 400 1.4em/1 Chango, sans-serif; }
 #guesses i { height: 12px; border-radius: 6px; background: linear-gradient(var(--mint), var(--mint)) 0 / calc(max(var(--p, 0), 0.02) * 100%) no-repeat #1c6d62; }
 #guesses li:first-child i { background-image: linear-gradient(var(--ink), var(--ink)); }
 #guesses span { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.by { position: absolute; right: var(--gutter); top: 62px; font-size: 15px; color: var(--haze); pointer-events: none; }
+.by { position: absolute; right: var(--gutter); top: calc(4.1em + var(--top)); font-size: 0.84em; color: var(--haze); pointer-events: none; }
 .by a { pointer-events: auto; }
 
-@media (max-width: 819px) {
+/* Upright screens: the text goes above Gulp. app.js uses the same condition */
+@media (max-aspect-ratio: 1/1), (max-width: 519px) {
+  body { font-size: clamp(16px, 2.6vw, 24px); }
   main { background: linear-gradient(var(--room) 72%, var(--ground) 72%); }
-  header { padding: 16px var(--gutter); font-size: 16px; }
+  header { padding-top: calc(16px + var(--top)); }
   .by { display: none; }
-  .talk { top: 62px; right: var(--gutter); width: auto; }
-  h1 { font-size: clamp(32px, 10.4vw, 52px); }
-  #detail { margin-top: 8px; font-size: 16px; line-height: 1.4; }
-  .button { min-height: 44px; margin-top: 12px; padding: 0 18px; font-size: 16px; }
-  #guesses { display: flex; gap: 18px; margin-top: 8px; max-width: none; }
-  #guesses li { display: flex; gap: 7px; height: 32px; }
+  .talk { top: calc(62px + var(--top)); right: var(--gutter); width: auto; }
+  h1 { font-size: clamp(32px, 10.4vw, 84px); }
+  #detail { margin-top: 8px; line-height: 1.4; }
+  .button { min-height: max(44px, 2.75em); margin-top: 12px; padding: 0 1.15em; }
+}
+
+/* Phones on their side, and very short windows */
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) and (min-width: 520px) {
+  body { font-size: 15px; }
+  header { padding-top: calc(12px + var(--top)); }
+  .by { top: calc(38px + var(--top)); font-size: 14px; }
+  .talk { top: calc(46px + var(--top)); width: 42vw; }
+  h1 { font-size: clamp(26px, min(4.9vw, 10vh), 44px); }
+  #detail { margin-top: 6px; line-height: 1.35; }
+  .button { min-height: 44px; margin-top: 10px; }
+}
+
+/* No room for bars in either: the guesses go on one line */
+@media (max-aspect-ratio: 1/1), (max-width: 519px), (max-height: 560px) {
+  #guesses { display: flex; flex-wrap: wrap; gap: 0 1.1em; margin-top: 8px; max-width: none; }
+  #guesses li { display: flex; gap: 0.45em; height: 2em; }
   #guesses i { display: none; }
-  #guesses b { font-size: 21px; }
+  #guesses b { font-size: 1.3em; }
   #guesses li:first-child b { color: var(--ink); }
 }
-@media (max-height: 560px) and (min-width: 820px) {
-  .talk { top: 13%; }
-  h1 { font-size: 38px; }
+@media (max-width: 359px), (max-width: 620px) and (max-height: 560px) {
+  #guesses { font-size: 14px; column-gap: 0.8em; }
 }
